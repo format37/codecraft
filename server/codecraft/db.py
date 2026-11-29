@@ -10,7 +10,12 @@ from pathlib import Path
 
 from . import leagues as L
 from . import rating as R
+from .config import SAME_GAME, SEATS, game_options
 from .matchmaking import interval_hours
+
+# The names the ladder's game carries in `games.format`: its formats, and those of 2020 that were the same game
+LADDER_GAMES = tuple(SEATS) + tuple(SAME_GAME)
+LADDER_MARKS = ",".join("?" * len(LADDER_GAMES))
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -108,7 +113,8 @@ CREATE TABLE IF NOT EXISTS games (
     created_by   INTEGER,
     rated        INTEGER DEFAULT 1,
     started_at   TEXT,
-    engine       TEXT               -- the engine image it was played on, tagged with the version of its source
+    engine       TEXT,              -- the engine image it was played on, tagged with the version of its source
+    options      TEXT               -- JSON: a custom game's own start (config.GAME_OPTIONS); NULL: the ladder's game
 );
 CREATE TABLE IF NOT EXISTS game_players (
     game_id       INTEGER NOT NULL REFERENCES games(id),
@@ -179,7 +185,7 @@ ADDED_COLUMNS = {
                    "limits": "TEXT", "created_at": "TEXT", "rating_sd": "REAL", "league": "INTEGER",
                    "build_games": "INTEGER DEFAULT 0"},
     "games": {"kind": "TEXT DEFAULT 'sandbox'", "created_by": "INTEGER", "rated": "INTEGER DEFAULT 1",
-              "started_at": "TEXT", "engine": "TEXT",
+              "started_at": "TEXT", "engine": "TEXT", "options": "TEXT",
               "executor": "TEXT",       # the machine that plays (played) it; its replay stays there
               "restore_at": "TEXT"},    # someone asked for a replay the hub no longer keeps: the executor uploads it
     "strategy_versions": {"executor": "TEXT"},
@@ -483,10 +489,11 @@ class DB:
                       "ORDER BY name")
 
     def sandbox_games_of_build(self, name: str, image: str | None) -> int:
-        """Sandbox games the strategy played with this image (a new build starts from zero)."""
+        """Sandbox games of the ladder's game the strategy played with this image (a new build starts from zero; a
+        Round1 game of before the change of 2026-11-29 is not one)."""
         row = self.one("SELECT COUNT(*) AS n FROM game_players p JOIN games g ON g.id=p.game_id "
-                       "WHERE p.strategy=? AND p.image IS ? AND g.kind='sandbox' AND g.status IN ('finished','aborted')",
-                       name, image)
+                       "WHERE p.strategy=? AND p.image IS ? AND g.kind='sandbox' AND g.status IN ('finished','aborted') "
+                       f"AND g.format IN ({LADDER_MARKS})", name, image, *LADDER_GAMES)
         return int(row["n"]) if row else 0
 
     def sandbox_games_since(self, name: str, since: str) -> int:
@@ -497,14 +504,17 @@ class DB:
         return int(row["n"]) if row else 0
 
     def sandbox_build_stats(self, name: str, image: str | None) -> dict:
-        """The sandbox games of one build: `formats` {format: games, the running ones too}, `first_at` the time of
-        the first."""
+        """The sandbox games of one build: `formats` {format: games, the running ones too; a game under a name of
+        2020 under the format it is today, Round1 under its own name}, `first_at` the time of the first."""
         rows = self.q("SELECT g.format, COUNT(DISTINCT g.id) AS n, MIN(g.created_at) AS first_at "
                       "FROM game_players p JOIN games g ON g.id=p.game_id WHERE p.strategy=? AND p.image IS ? "
                       "AND g.kind='sandbox' AND g.status IN ('running','finished','aborted') GROUP BY g.format",
                       name, image)
-        return {"formats": {r["format"]: int(r["n"]) for r in rows},
-                "first_at": min((r["first_at"] for r in rows if r["first_at"]), default=None)}
+        formats: dict[str, int] = {}
+        for r in rows:
+            fmt = SAME_GAME.get(r["format"], r["format"])
+            formats[fmt] = formats.get(fmt, 0) + int(r["n"])
+        return {"formats": formats, "first_at": min((r["first_at"] for r in rows if r["first_at"]), default=None)}
 
     def sandbox_state(self, worker_cfg: dict, name: str, image: str | None) -> dict:
         """Where one strategy stands in the sandbox's rhythm: `games` of the build that plays now, `placing` (the
@@ -670,6 +680,22 @@ class DB:
             self._set_meta(c, "rating_model", RATING_MODEL)
         return len(fitted)
 
+    def unrate_format(self, fmt: str, rating_cfg: dict) -> int:
+        """Take the rated games of one format out of the ladder: they stay in the history and no longer count. The
+        statistics of the strategies are counted anew from the games that still do, and the ratings fitted anew,
+        with their history. Returns the games taken out."""
+        with self.tx() as c:
+            games = c.execute("UPDATE games SET rated=0 WHERE rated=1 AND format=?", (fmt,)).rowcount
+            c.execute("UPDATE game_players SET rating_before=NULL, rating_after=NULL WHERE game_id IN "
+                      "(SELECT id FROM games WHERE format=? AND rated=0)", (fmt,))
+            c.execute("""UPDATE strategies SET (games, wins, crashes, points, place_sum) =
+                         (SELECT COUNT(*), COALESCE(SUM(p.place=1), 0), COALESCE(SUM(COALESCE(p.crashed, 0)), 0),
+                                 COALESCE(SUM(p.points), 0), COALESCE(SUM(p.place), 0)
+                          FROM game_players p JOIN games g ON g.id=p.game_id
+                          WHERE p.strategy=strategies.name AND g.rated=1 AND g.status='finished')""")
+        self.rerate(rating_cfg, history=True)
+        return games
+
     def ensure_ratings(self, rating_cfg: dict) -> bool:
         """A database whose ratings were kept another way (the Elo of the first versions) is fitted once, its
         history too. True when that was done."""
@@ -822,19 +848,22 @@ class DB:
     # Games -----------------------------------------------------------------
     def create_game(self, fmt: str, seed: int | None, tag: str | None = None, kind: str = "sandbox",
                     created_by: int | None = None, rated: bool = True, status: str = "running",
-                    executor: str | None = None) -> int:
+                    executor: str | None = None, options: dict | None = None) -> int:
+        """`options`: a custom game's own start (config.game_options); such a game is never rated."""
+        options = game_options(options)
         with self.tx() as c:
             cur = c.execute(
-                "INSERT INTO games(format, seed, status, tag, created_at, kind, created_by, rated, started_at, executor) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (fmt, None if seed is None else str(seed), status, tag, now(), kind, created_by, int(rated),
-                 now() if status == "running" else None, executor))
+                "INSERT INTO games(format, seed, status, tag, created_at, kind, created_by, rated, started_at, executor, "
+                "options) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (fmt, None if seed is None else str(seed), status, tag, now(), kind, created_by,
+                 int(rated and options is None), now() if status == "running" else None, executor,
+                 json.dumps(options) if options else None))
             return int(cur.lastrowid)
 
     def queue_game(self, fmt: str, seed: int | None, created_by: int | None, seats: list[dict], kind: str = "custom",
-                   rated: bool = False, tag: str | None = None) -> int:
+                   rated: bool = False, tag: str | None = None, options: dict | None = None) -> int:
         """A game to be played by the worker. `seats`: dicts with slot, strategy, version_id, image, label."""
-        game_id = self.create_game(fmt, seed, tag or kind, kind, created_by, rated, status="queued")
+        game_id = self.create_game(fmt, seed, tag or kind, kind, created_by, rated, status="queued", options=options)
         with self.tx() as c:
             for s in seats:
                 c.execute("INSERT INTO game_players(game_id, slot, strategy, image, version_id, label) VALUES (?, ?, ?, ?, ?, ?)",
@@ -895,13 +924,14 @@ class DB:
         scores = [float(s.get("score") or 0) for s in seats]
         places = R.placements(scores)
         pts = R.points(places, points_table)
-        update_stats = rated and status == "finished"
-        rated_idx = [i for i, s in enumerate(seats) if s.get("strategy")] if update_stats else []
         initial = float(rating_cfg.get("initial", 1200))
         with self.tx() as c:
-            game = c.execute("SELECT engine, status, executor FROM games WHERE id=?", (game_id,)).fetchone()
+            game = c.execute("SELECT engine, status, executor, rated FROM games WHERE id=?", (game_id,)).fetchone()
             if executor and (game is None or game["status"] != "running" or game["executor"] != executor):
                 raise LeaseLost(f"game {game_id} is no longer {executor}'s to finish")
+            # the fit reads the games the table says are rated: a game it does not (one with options) counts for nobody
+            update_stats = rated and status == "finished" and (game is None or bool(game["rated"]))
+            rated_idx = [i for i, s in enumerate(seats) if s.get("strategy")] if update_stats else []
             engine = (game["engine"] if game is not None else None) or ""
             build = {i: (seats[i]["strategy"], seats[i].get("image") or engine) for i in rated_idx}
             before = {i: self._build_rating(c, *build[i], initial) for i in rated_idx}

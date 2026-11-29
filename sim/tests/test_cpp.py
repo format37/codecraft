@@ -122,6 +122,52 @@ def test_same_maps(tmp_path):
     assert same_files(configs, tmp_path) == []
 
 
+def test_same_ladder_presets_and_options(tmp_path):
+    """`Duel`, `FFA` and every `Options` game, any number of seats: the C++ engine starts from the state the Python
+    one makes, and plays the bytes of the game it stands for (Finals, Round2, Round1); both refuse the same configs
+    in the same words."""
+    def run(engine, game, seats, name, seed=6):
+        out = tmp_path / name
+        out.mkdir()
+        (out / "config.json").write_text(json.dumps({"seed": seed, "game": {"Create": game},
+                                                     "players": ["Empty"] * seats}))
+        r = subprocess.run([str(engine), "--config", str(out / "config.json"), "--batch-mode", "--save-replay",
+                            str(out / "replay.dat"), "--log-level", "info"], capture_output=True, text=True, timeout=600)
+        return r.returncode, r.stderr, out / "replay.dat"
+
+    def key(m):
+        return (m.fog_of_war, m.map_size, m.max_tick_count, m.max_pathfind_nodes,
+                sorted((p.id, p.index, p.score, p.resource) for p in m.players.values()),
+                sorted((e.id, e.player_id, e.entity_type, tuple(e.position), e.health, e.active)
+                       for e in m.entities.values()))
+
+    flags = [{"fog_of_war": fog, "melee_base": a, "ranged_base": b, "turret": c}
+             for fog in (True, False) for a in (False, True) for b in (False, True) for c in (False, True)]
+
+    def differs(k):
+        seats = 1 + k % 4
+        code, err, replay = run(CPP, {"Options": flags[k]}, seats, f"options{k}", seed=k)
+        ours = mapgen.create(mapgen.options_from_flags(flags[k]), seats, random.Random(k))
+        return None if code == 0 and key(replay_io.load(replay).initial) == key(ours) else f"{flags[k]}: {err}"
+
+    with ThreadPoolExecutor(WORKERS) as pool:
+        assert [d for d in pool.map(differs, range(len(flags))) if d] == []
+    everything = {"Options": {"fog_of_war": False, "melee_base": True, "ranged_base": True, "turret": True}}
+    for k, (game, seats, same) in enumerate((("Duel", 2, "Finals"), ("FFA", 4, "Round2"), ({"Options": {}}, 3, "Round2"),
+                                             (everything, 4, "Round1"))):
+        a, b = run(CPP, game, seats, f"new{k}"), run(CPP, same, seats, f"old{k}")
+        assert a[:2] == b[:2] and a[0] == 0 and a[2].read_bytes() == b[2].read_bytes(), f"{game} is {same}"
+    for k, (game, seats, why) in enumerate((
+            ("Duel", 4, "Duel is a game of 2 players, this config seats 4"),
+            ("FFA", 2, "FFA is a game of 4 players, this config seats 2"),
+            ({"Options": {"fog": True}}, 2, "unknown option `fog`"),
+            ({"Options": {"turret": 1}}, 2, "the option `turret` is true or false"),
+            ({"Options": []}, 2, "`Options` is an object"),
+            ("Round9", 2, "unknown variant `Round9`, expected one of Duel, FFA, Round1, Round2, Finals"))):
+        a, b = run(SIM, game, seats, f"py-bad{k}"), run(CPP, game, seats, f"cpp-bad{k}")
+        assert a[:2] == b[:2] and a[0] == 101 and f"Could not load config: {why}" in a[1], (a[1], b[1])
+
+
 def test_same_quickstart_games(tmp_path):
     """Games of QuickStart bots, with and without fog of war, two and four seats; full presets with SIM_SLOW=1. The
     bots start with the money for their house (most of these maps leave its spot free): they build, repair, mine."""
@@ -130,7 +176,8 @@ def test_same_quickstart_games(tmp_path):
                for ents, seats, fog in ((ROUND1, 4, False), (ROUND1[:2], 4, True), (ROUND1[:2], 2, True))]
     if SLOW:
         configs += [{"seed": seed, "game": {"Create": fmt}, "players": ["QuickStart"] * seats}
-                    for seed in (1, 2, 3) for fmt, seats in (("Round1", 4), ("Round2", 4), ("Finals", 2))]
+                    for seed in (1, 2, 3) for fmt, seats in (("Round1", 4), ("Round2", 4), ("Finals", 2), ("Duel", 2),
+                                                             ("FFA", 4))]
     assert same_files(configs, tmp_path) == []
 
 

@@ -58,10 +58,18 @@ Model load_game(const Json& config, int seats, PyRandom& rng) {
     if (kind == "Create") {
         try {
             Options o;
-            if (value.kind == Json::String) o = preset(value.s);
-            else if (value.kind == Json::Object && value.obj.size() == 1 && value.obj[0].first == "Custom")
+            if (value.kind == Json::String) {
+                o = preset(value.s);
+                if (o.seats && o.seats != seats)
+                    throw JsonError(value.s + " is a game of " + std::to_string(o.seats) + " players, this config seats " +
+                                    std::to_string(seats));
+            } else if (value.kind == Json::Object && value.obj.size() == 1 && value.obj[0].first == "Options") {
+                o = options_from_flags(value.obj[0].second);
+            } else if (value.kind == Json::Object && value.obj.size() == 1 && value.obj[0].first == "Custom") {
                 o = options_from_json(value.obj[0].second);
-            else throw JsonError("unknown game");
+            } else {
+                throw JsonError("unknown game");
+            }
             return create(o, seats, rng);
         } catch (const std::exception& e) {
             throw ConfigError(std::string("Could not load config: ") + e.what());
@@ -605,8 +613,8 @@ int play_live(Game& g, Live& live, const LiveOptions& opts, Log& log) {
 }
 
 std::string default_config() {
-    return "{\"seed\":null,\"game\":{\"Create\":\"Round1\"},\"players\":[{\"Tcp\":{\"host\":null,\"port\":31001,"
-           "\"accept_timeout\":null,\"timeout\":null,\"token\":null}},\"QuickStart\",\"QuickStart\",\"QuickStart\"]}";
+    return "{\"seed\":null,\"game\":{\"Create\":\"Duel\"},\"players\":[{\"Tcp\":{\"host\":null,\"port\":31001,"
+           "\"accept_timeout\":null,\"timeout\":null,\"token\":null}},\"QuickStart\"]}";
 }
 
 }  // namespace

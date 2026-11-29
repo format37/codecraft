@@ -44,7 +44,8 @@ from . import replay as R
 from . import rules as RU
 from .auth import RateLimiter, hash_token
 from .builder import ANSI_RE, BuildError, engine_image
-from .config import LIMIT_KEYS, MAX_TICKS, SEATS, Config
+from .config import (GAME_OPTIONS, LIMIT_KEYS, MAX_TICKS, SEATS, Config, game_options, resolve_format,
+                     stored_options)
 from . import leagues as L
 from .db import DB, since
 from .submissions import SubmissionError, submit
@@ -74,10 +75,15 @@ SOURCE_EXT = {".py", ".java", ".kt", ".scala", ".cpp", ".cc", ".cxx", ".hpp", ".
               ".d", ".go", ".js", ".rb", ".rs"}
 GAME_KINDS = ("sandbox", "custom", "tournament")
 GAME_STATUSES = ("queued", "running", "finished", "error", "aborted")
-FORMATS = {"Round1": "4 players, no fog of war; each starts with a builder, a melee and a ranged base, a turret, "
-                     "one builder, one melee and one ranged unit, and 0 resources",
-           "Round2": "4 players, fog of war; each starts with a builder base, one builder and 0 resources",
-           "Finals": "1v1, fog of war; each starts with a builder base, one builder and 0 resources"}
+FORMATS = {"Duel": "1v1, fog of war; each starts with a builder base, one builder and 0 resources",
+           "FFA": "4 players, each for itself, fog of war; each starts with a builder base, one builder and 0 resources"}
+OPTIONS_ABOUT = {"fog_of_war": "true on the ladder; false: every player sees the whole map",
+                 "melee_base": "false on the ladder; true: each also starts with a melee base and one melee unit",
+                 "ranged_base": "false on the ladder; true: each also starts with a ranged base and one ranged unit",
+                 "turret": "false on the ladder; true: each also starts with a turret"}
+OLD_FORMATS_ABOUT = ("games played before the change of 2026-11-29 carry the formats of 2020: Round2 was FFA, Finals "
+                     "was Duel, and Round1 was FFA without fog of war and with a melee base, a ranged base and a "
+                     "turret given (no longer rated; play it as a custom game with those options)")
 REPLAY_JSON_SHAPE = (
     "The full replay, for anything finer than this timeline (positions, every tick, actions): public, no "
     "token, served gzip-encoded, so fetch it with `curl --compressed <url>` (1-4 MB of JSON). Shape: "
@@ -513,14 +519,19 @@ def _unavailable(cfg: Config, db: DB, user, value: str) -> str:
 
 
 def queue_custom_game(cfg: Config, db: DB, user: dict, fmt: str, seats: list[str],
-                      seed: int | str | None = None) -> int:
+                      seed: int | str | None = None, options: dict | None = None) -> int:
     """Queue an unrated custom game under the web form's rules (quotas, seat options, the GPU cap, at
     least one real strategy, the seed range). `seats` holds one value per seat of the format: "empty", a
-    strategy name or name@version_id. Returns the game id; AgentError with the reason otherwise."""
+    strategy name or name@version_id. `options`: the game's own start (config.GAME_OPTIONS), None for the
+    ladder's game. Returns the game id; AgentError with the reason otherwise."""
     if fmt not in SEATS:
         raise AgentError(f"bad format {fmt!r}; one of {', '.join(SEATS)}")
     if len(seats) != SEATS[fmt]:
         raise AgentError(f"{fmt} has {SEATS[fmt]} seats, got {len(seats)}")
+    try:
+        options = game_options(options)
+    except ValueError as exc:
+        raise AgentError(str(exc)) from None
     sub = cfg["submissions"]
     if not is_admin(user):
         pending = db.user_pending_game_rows(user["id"])
@@ -570,7 +581,7 @@ def queue_custom_game(cfg: Config, db: DB, user: dict, fmt: str, seats: list[str
                 raise ValueError
         except ValueError:
             raise AgentError(f"seed must be an unsigned 64-bit integer (a string of digits), not {seed!r}") from None
-    return db.queue_game(fmt, seed_value, user["id"], rows, kind="custom", rated=False)
+    return db.queue_game(fmt, seed_value, user["id"], rows, kind="custom", rated=False, options=options)
 
 
 # Row shapes ----------------------------------------------------------------------------------------------
@@ -627,9 +638,15 @@ def _seat_brief(p) -> dict:
             "score": p["score"], "place": p["place"], "crashed": None if p["crashed"] is None else bool(p["crashed"])}
 
 
+def _options(g) -> dict:
+    """Every option of a game row: what its start was (config.stored_options)."""
+    return stored_options(g["format"], g["options"])
+
+
 def _game_row(ax: Agents, g, seats) -> dict:
-    out = {"id": g["id"], "kind": g["kind"], "format": g["format"], "status": g["status"], "rated": bool(g["rated"]),
-           "seed": _seed(g["seed"]), "created_at": g["created_at"], "duration_sec": _num(g["duration_sec"])}
+    out = {"id": g["id"], "kind": g["kind"], "format": g["format"], "options": _options(g), "status": g["status"],
+           "rated": bool(g["rated"]), "seed": _seed(g["seed"]), "created_at": g["created_at"],
+           "duration_sec": _num(g["duration_sec"])}
     if g["error"]:
         out["error"] = g["error"]
     out["seats"] = [_seat_brief(p) for p in seats]
@@ -714,7 +731,8 @@ def whoami(ax: Agents, user: dict) -> dict:
         "pending": {
             "versions": [{"id": v["id"], "strategy": v["strategy"], "number": v["number"], "status": v["status"]}
                          for v in pending_versions],
-            "games": [{"id": g["id"], "format": g["format"], "status": g["status"]} for g in pending_games]},
+            "games": [{"id": g["id"], "format": g["format"], "options": _options(g), "status": g["status"]}
+                      for g in pending_games]},
         "quotas": {
             "versions_today": db.user_versions_today(user["id"]),
             "versions_per_day": int(sub.get("per_user_per_day") or 20),
@@ -727,6 +745,9 @@ def whoami(ax: Agents, user: dict) -> dict:
             "note": "'today' is the last 24 hours; 'waiting' counts queued plus building (versions) or running (games)"},
         "server": {
             "formats": {f: {"seats": SEATS[f], "about": FORMATS[f]} for f in SEATS},
+            "game_options": {"about": "a custom game (play) may change the start; such a game is never rated",
+                             **OPTIONS_ABOUT},
+            "old_formats": OLD_FORMATS_ABOUT,
             "languages": cfg.languages(),
             "gpu": cfg.gpu_ok,
             "limits": {k: limits.get(k) for k in ("tick_timeout_sec", "cpu_time_sec", "memory_mb", "cpus")},
@@ -933,8 +954,8 @@ def game(ax: Agents, user: dict, game_id: int, wait_s: int = 0) -> dict:
             db.version_by_image(p["strategy"], p["image"], row["created_at"]) if p["strategy"] and p["image"] else None)
         return {"version_id": v["id"] if v else p["version_id"], "version": v["number"] if v else None}
 
-    out = {"id": row["id"], "kind": row["kind"], "format": row["format"], "status": row["status"],
-           "rated": bool(row["rated"]), "seed": _seed(row["seed"]), "error": row["error"],
+    out = {"id": row["id"], "kind": row["kind"], "format": row["format"], "options": _options(row),
+           "status": row["status"], "rated": bool(row["rated"]), "seed": _seed(row["seed"]), "error": row["error"],
            "created_at": row["created_at"], "started_at": row["started_at"], "finished_at": row["finished_at"],
            "duration_sec": _num(row["duration_sec"]), "created_by": row["creator_name"], "engine": row["engine"],
            "seats": [{"slot": p["slot"], "strategy": p["strategy"], "label": p["label"] or p["strategy"] or "empty",
@@ -982,7 +1003,8 @@ def game_timeline(ax: Agents, user: dict, game_id: int, every: int = 50) -> dict
     seats = [{"slot": p["slot"], "label": p["label"] or p["strategy"] or "empty", "strategy": p["strategy"],
               "score": p["score"], "place": p["place"], "mine": p["owner_id"] is not None and p["owner_id"] == user["id"]}
              for p in players]
-    return {"game_id": row["id"], "format": row["format"], "status": row["status"], "seats": seats,
+    return {"game_id": row["id"], "format": row["format"], "options": _options(row), "status": row["status"],
+            "seats": seats,
             "tick_count": tl["tick_count"], "map_size": tl["map_size"], "fog_of_war": tl["fog_of_war"],
             "every": tl["every"], "samples": tl["samples"], "events": tl["events"],
             "replay_json": ax.url(f"/games/{row['id']}/replay.json"), "replay_json_shape": REPLAY_JSON_SHAPE}
@@ -1078,13 +1100,18 @@ def submit_strategy(ax: Agents, user: dict, name: str, language: str, upload_id:
 
 
 @tool(read=False)
-def play(ax: Agents, user: dict, opponents: list[str], format: str = "Round1", mine: str | None = None,
-         seed: str | int | None = None, fill: str = "quickstart") -> dict:
+def play(ax: Agents, user: dict, opponents: list[str], format: str | None = None, mine: str | None = None,
+         seed: str | int | None = None, fill: str = "quickstart", fog_of_war: bool = True, melee_base: bool = False,
+         ranged_base: bool = False, turret: bool = False) -> dict:
     db, cfg = ax.db, ax.cfg
     seed = seed_arg(seed)
-    fmt = (format or "").strip()
-    if fmt not in SEATS:
-        raise AgentError(f"format is one of {', '.join(SEATS)}")
+    options = {"fog_of_war": fog_of_war, "melee_base": melee_base, "ranged_base": ranged_base, "turret": turret}
+    fmt = (format or "").strip() or ("Duel" if len(opponents or []) <= 1 else "FFA")
+    try:                                # a name of 2020 still says its game: Round1 is FFA with Round1's start
+        fmt, options = resolve_format(fmt, options)
+    except ValueError as exc:
+        raise AgentError(f"{exc}. Formats: {', '.join(SEATS)} (none given: Duel against one opponent, FFA against "
+                         f"more); options: {', '.join(GAME_OPTIONS)}, each true or false") from None
     own = db.user_strategies(user["id"])
     names = ", ".join(s["name"] for s in own)
     mine = (mine or "").strip().lower()
@@ -1105,9 +1132,10 @@ def play(ax: Agents, user: dict, opponents: list[str], format: str = "Round1", m
     if fill not in ("quickstart", "empty"):
         raise AgentError(f"fill is \"quickstart\" or \"empty\", not {fill!r}")
     seats += [fill] * (SEATS[fmt] - len(seats))
-    game_id = queue_custom_game(cfg, db, _writer(user), fmt, seats, seed)
-    _, players = db.game(game_id)
-    return {"game_id": game_id, "url": ax.url(f"/games/{game_id}"), "format": fmt, "rated": False,
+    game_id = queue_custom_game(cfg, db, _writer(user), fmt, seats, seed, options)
+    game, players = db.game(game_id)
+    return {"game_id": game_id, "url": ax.url(f"/games/{game_id}"), "format": fmt, "options": _options(game),
+            "rated": False,
             "seats": [{"slot": p["slot"], "label": p["label"] or p["strategy"] or "empty"} for p in players],
             "queued_ahead": db.games_ahead(game_id),
             "next": f"game({game_id}, wait_s=50), again and again, until it is finished"}

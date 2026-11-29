@@ -44,6 +44,12 @@ sim-cpp/build/codecraft-sim-cpp --config batch1.json --seed 42   # its games on 
 sim-cpp/build/codecraft-sim-cpp --replay replay.dat    # watch a replay (ours, Ctrl-S, or the official runner's)
 ```
 
+The config screen offers the ladder's game: **1v1** (`{"Create": "Duel"}`) or **4 players** (`"FFA"`), fog of war
+and a builder base and one builder each; **custom** is that game with a start of your own choosing, for one to four
+seats: fog of war or not, and a melee base, a ranged base (each with one unit of its kind) or a turret given to
+every player (`{"Create": {"Options": {"fog_of_war": false, "turret": true}}}`; a key left out is as on the ladder).
+A config file may still say `"Round1"`, `"Round2"`, `"Finals"` or `{"Custom": {...}}`, as the official runner's do.
+
 The viewer opens at http://127.0.0.1:31000/ (`--viewer-port`; `--no-browser` does not open it). A TCP seat waits
 for your strategy: start it as usual (the clients connect to 127.0.0.1:31001 with the token `0000000000000000`
 unless told otherwise; a config's `"host": null` listens on 127.0.0.1 and `"token": null` takes any token, as in

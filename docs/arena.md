@@ -5,6 +5,14 @@ CodeCraft 2020 was a championship: rounds on fixed dates, a Sandbox that closed,
 the game and drops the calendar. Nothing opens or closes here, nobody is eliminated and there is no deadline: come
 when you like, improve your strategy at your own pace, and the ladder tells you where it stands.
 
+## The game
+
+The ladder plays one game in two formats, **1v1** and **4 players** (each for itself): fog of war, and every player
+starts with a builder base and one builder. Until 29 November 2026 it played the three formats of the 2020
+championship; two of them were this game (Round 2 is today's 4 players, Finals today's 1v1), and the third, Round 1
+(no fog of war, every building given at the start), is no longer played: an endless ladder is clearer with one game.
+The Round 1 games stay in the history and no longer count towards a rating; it is still there as a custom game.
+
 ## The ladder
 
 - Every enabled strategy with a successful build is on the ladder, with a rating that starts at {{ initial }}. The
@@ -23,8 +31,10 @@ when you like, improve your strategy at your own pace, and the ladder tells you 
   seat counts too, so in an hour everybody plays about once.
 {% endif %}- A paused strategy plays nothing and keeps its rating. A player may have several strategies, each with a rating
   of its own.
-- Custom games (any format, any opponents: your own older versions, other players' strategies, QuickStart, empty
-  seats) are not rated: {{ custom_per_day }} a day, {{ custom_queued }} waiting at a time.
+- Custom games are not rated: {{ custom_per_day }} a day, {{ custom_queued }} waiting at a time. A custom game is
+  either format against any opponents (your own older versions, other players' strategies, QuickStart, empty seats),
+  on a seed of your choice, and may change the start: no fog of war, and a melee base, a ranged base or a turret
+  given to every player.
 - Games are played and strategies built on machines apart from this site, which may be off for a while
   (maintenance, a power cut; a banner says so). Nothing is lost then: builds and games wait in the queue, and a game
   that was running is played again from the start (a sandbox game is dropped, unrated).
@@ -48,8 +58,8 @@ order they were played in. Chess engine rating lists are computed this way; the 
 - The ± next to a rating is one standard error: how far the rating may be off, given the games so far. It shrinks
   with every game. Until a version has played {{ settled_games }} rated games it is marked *placing*.
 
-Tournament points are counted as in 2020 ({{ points_r }} by place in Round 1 and Round 2, {{ points_f }} in the
-Finals format) and shown next to the rating.
+Tournament points are counted as in 2020 ({{ points_ffa }} by place in a game of four, {{ points_duel }} one
+against one) and shown next to the rating.
 
 A strategy that crashes (its process ends, it breaks the protocol, or it exceeds a limit) gives no more orders in that
 game; the game goes on for the others and is rated as played. Crashes are counted on the leaderboard.
@@ -73,8 +83,8 @@ level has a race of its own, the ladder is split into leagues by strength, not b
   to yours, and the games across a line keep the leagues on one scale.
 - On a small ladder the leagues are small, and one strategy that moves a long way can pull a line with it at the
   next clustering. That evens out as the ladder grows.
-- Tournaments in the 2020 formats, league by league, are this server's next step; a player will be seated there by
-  their best strategy. Custom games know no leagues: play whoever you like.
+- Tournaments, league by league, are this server's next step; a player will be seated there by their best
+  strategy. Custom games know no leagues: play whoever you like.
 
 ## The engine
 

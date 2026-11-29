@@ -3,8 +3,8 @@
     code = run(config, save_results="/game/results.json", save_replay="/game/replay.dat", log=Log("info"))
     code = run(config, ..., rules="2020")      # the 2020 rules exactly (default "codecraft": rules.FogMemory)
 
-1. The game: `{"Create": "Round1" | "Round2" | "Finals" | {"Custom": {...}}}` (mapgen.py), or `{"LoadFrom": path}`, a
-   state file: the engine's serde JSON of a Model (model.py).
+1. The game: `{"Create": "Duel" | "FFA" | {"Options": {...}} | "Round1" | "Round2" | "Finals" | {"Custom": {...}}}`
+   (mapgen.py), or `{"LoadFrom": path}`, a state file: the engine's serde JSON of a Model (model.py).
 2. The seats (players.py): every TCP seat listens, then they are all accepted at once.
 3. Every tick until the game is over (rules.game_over): each seat, one after another in seat order, is sent the view
    of its player (view.py; whether the player still owns anything or not) and answers with orders for its
@@ -60,6 +60,10 @@ def load_game(config: dict, seats: int, rng: random.Random) -> Model:
         try:
             if isinstance(value, str):
                 options = mapgen.preset(value)
+                if options.seats and options.seats != seats:
+                    raise ValueError(f"{value} is a game of {options.seats} players, this config seats {seats}")
+            elif isinstance(value, dict) and set(value) == {"Options"}:
+                options = mapgen.options_from_flags(value["Options"])
             elif isinstance(value, dict) and set(value) == {"Custom"}:
                 options = mapgen.options_from_json(value["Custom"])
             else:

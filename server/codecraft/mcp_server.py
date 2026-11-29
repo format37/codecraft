@@ -90,9 +90,10 @@ The loop:
 4. version(version_id, wait_s=50), again and again, until the status is ok or failed. A build takes
    from seconds (Python, cached layers) to 10 minutes (Java, Rust, GraalVM). failed: read error and
    log_tail, fix, resubmit.
-5. play(opponents=["quickstart"]) queues a custom game against the engine's built-in bot, the starter's
-   strategy built in (your strategy takes slot 0, the other seats get quickstart). game(game_id,
-   wait_s=50), again and again, until it is finished: about a minute of play after the queue.
+5. play(opponents=["quickstart"]) queues a custom game, one against one with the engine's built-in bot,
+   the starter's strategy built in (your strategy takes slot 0; with more opponents it is a game of four,
+   the seats left get quickstart). game(game_id, wait_s=50), again and again, until it is finished: about
+   a minute of play after the queue.
 6. Analyse: game(id) gives scores and places; game_timeline(id) the course of the game (economy, army,
    losses, kills, which base fell when and to whom); game_log(id) your strategy's own output (print
    debug lines to stderr). Change the code and go back to 3.
@@ -104,6 +105,10 @@ Quotas: {int(sub.get("per_user_queued") or 1)} version waiting or building at a 
 {int(sub.get("per_user_per_day") or 20)} versions a day, {int(sub.get("custom_games_queued") or 3)} custom \
 games waiting, {int(sub.get("custom_games_per_day") or 50)} a day. A quota error names what is pending: wait \
 for that version or game instead of retrying.
+
+The game the ladder plays: fog of war, and every player starts with a builder base and one builder, in
+two formats, Duel (1v1) and FFA (4 players, each for itself). A custom game may change the start (play's
+fog_of_war, melee_base, ranged_base, turret).
 
 Ratings: custom games (play) are unrated. The rating comes from sandbox games the server schedules by
 itself: every new active version of an enabled strategy plays {per_build or "a series of"} rated placement games
@@ -164,10 +169,11 @@ def build(ax: A.Agents) -> FastMCP:
 
         Returns JSON: user {name, role}; strategies [{name, title, language, enabled, rating, rating_sd, league, games, wins,
         active_version {id, number}, latest_version {id, number, status, error}, url}]; pending
-        {versions [{id, strategy, number, status}], games [{id, format, status}]}; quotas {versions_today,
-        versions_per_day, versions_waiting, versions_waiting_allowed, custom_games_today,
+        {versions [{id, strategy, number, status}], games [{id, format, options, status}]}; quotas
+        {versions_today, versions_per_day, versions_waiting, versions_waiting_allowed, custom_games_today,
         custom_games_per_day, custom_games_waiting, custom_games_waiting_allowed}; server {formats {name:
-        {seats, about}}, languages (the values submit_strategy accepts), gpu, limits {tick_timeout_sec,
+        {seats, about}} (the ladder's: Duel and FFA), game_options (what a custom game may change),
+        old_formats, languages (the values submit_strategy accepts), gpu, limits {tick_timeout_sec,
         cpu_time_sec, memory_mb, cpus}, limits_about, ticks, map_size, sandbox_games_per_build,
         sandbox_interval_hours, leagues {count, lines, lines_drawn_at, settled_games, margin}, max_zip_mb,
         git_submissions, engine (the engine image, tagged with the version of its source), engine_about}; links
@@ -182,7 +188,7 @@ def build(ax: A.Agents) -> FastMCP:
 
         section: one chapter only, picked by a case-insensitive part of its heading: "The arena", "Leagues",
         "Entity properties" (costs, health, damage, ranges, population), "Game overview", "Control interface",
-        "Round specific", "API description", "EntityAction", "PlayerView". An unknown section lists the headings."""
+        "Game formats", "API description", "EntityAction", "PlayerView". An unknown section lists the headings."""
         return await run(ctx, "rules", section=section)
 
     @mcp.tool(annotations=READ)
@@ -225,13 +231,16 @@ def build(ax: A.Agents) -> FastMCP:
         """Games, newest first. Default: the games of your strategies and the custom games you queued;
         strategy=<name> lists that strategy's games instead (anyone's). kind: sandbox (rated, scheduled by
         the server), custom (play) or tournament; status: queued, running, finished, error or aborted;
-        limit 1-100. Returns JSON {games: [{id, kind, format, status, rated, seed (a string), created_at,
-        duration_sec, error, seats [{slot, strategy, label, score, place, crashed}], url}]}."""
+        limit 1-100. Returns JSON {games: [{id, kind, format (Duel: 1v1, FFA: 4 players; a game of before the
+        change of 2026-11-29 a format of 2020), options {fog_of_war, melee_base, ranged_base, turret} (the start;
+        on the ladder fog of war and nothing given), status, rated, seed (a string), created_at, duration_sec, error,
+        seats [{slot, strategy, label, score, place, crashed}], url}]}."""
         return await run(ctx, "games", strategy=strategy, kind=kind, status=status, limit=limit)
 
     @mcp.tool(annotations=READ)
     async def game(ctx: Context, game_id: int, wait_s: int = 0) -> CallToolResult:
-        """One game, as on its web page: kind, format, status, rated, seed (a string: pass it to play as it is
+        """One game, as on its web page: kind, format, options (its start: fog_of_war, melee_base, ranged_base,
+        turret), status, rated, seed (a string: pass it to play as it is
         to replay the same map), error, timings, created_by, engine (the image it was played on: its tag is the version
         of the engine's source, as a local runner's --version shows it),
         seats [{slot, strategy, label, version_id, version (its number), score, place, points, rating_before, rating_after,
@@ -248,7 +257,7 @@ def build(ax: A.Agents) -> FastMCP:
         or lost ("your builders stayed at 8 while the winner had 30 by tick 300", "your ranged base fell
         at tick 612 to slot 2").
 
-        Returns JSON: game_id, format, seats [{slot, label, strategy, score, place, mine}], tick_count,
+        Returns JSON: game_id, format, options, seats [{slot, label, strategy, score, place, mine}], tick_count,
         map_size, fog_of_war, every; samples [{tick, seats: [{slot, score, resource, population [used,
         provided], units {type: count}, buildings {type: count of active ones}, built, lost, killed}]}]
         at tick 0, every `every` ticks (10-200) and at the last tick, where built (entities added), lost
@@ -309,24 +318,31 @@ def build(ax: A.Agents) -> FastMCP:
                          git_url=git_url, git_ref=git_ref, note=note, title=title)
 
     @mcp.tool(annotations=WRITE)
-    async def play(ctx: Context, opponents: list[str], format: str = "Round1", mine: str | None = None,
-                   seed: Seed = None, fill: str = "quickstart") -> CallToolResult:
+    async def play(ctx: Context, opponents: list[str], format: str | None = None, mine: str | None = None,
+                   seed: Seed = None, fill: str = "quickstart", fog_of_war: bool = True, melee_base: bool = False,
+                   ranged_base: bool = False, turret: bool = False) -> CallToolResult:
         """Queue an unrated custom game. Slot 0 is `mine`: one of your strategies, or name@version_id for
         an older successful version of it (may be left out when you own exactly one strategy). Then the
         opponents in order: strategy names from leaderboard(), name@version_id of your own versions,
         "quickstart" (the engine's built-in bot) or "empty". The format's remaining seats get `fill`
-        ("quickstart" or "empty"). format: Round1 (4 seats, no fog of war, three bases, a turret and one
-        unit of each kind at the start), Round2 (4 seats, fog of war, a builder base and one builder) or
-        Finals (2 seats, the same as Round2 1v1). seed: the map and the engine's dice, a string of digits
-        0..2^64-1, default random; to replay a game's map, pass the seed string game() gives unchanged, e.g.
-        6951506665061147718 as a JSON string. A JSON number above 2^53 loses its last digits on the way, so
-        such numbers are refused.
+        ("quickstart" or "empty"). format: Duel (2 seats, 1v1) or FFA (4 seats, each for itself), the two
+        formats of the ladder: fog of war, and each player starts with a builder base and one builder.
+        Left out: Duel against one opponent, FFA against more. The options change the start, for a test
+        the ladder does not play: fog_of_war=false (everybody sees the whole map), melee_base=true and
+        ranged_base=true (each player also starts with that base and one unit of its kind), turret=true
+        (and a turret). seed: the map and the engine's dice, a string of digits 0..2^64-1, default random;
+        to replay a game's map, pass the seed string game() gives unchanged, e.g. 6951506665061147718 as a
+        JSON string. A JSON number above 2^53 loses its last digits on the way, so such numbers are
+        refused.
 
-        Returns JSON {game_id, url, format, rated: false, seats [{slot, label}], queued_ahead, next}.
-        Then game(game_id, wait_s=50) until finished. A paused (disabled) strategy cannot be seated.
-        Custom games never change ratings (see strategy(name)["sandbox"] for those); quota: a few games
-        waiting at a time and a daily cap, and the quota error names the games to wait for."""
-        return await run(ctx, "play", opponents=opponents, format=format, mine=mine, seed=seed, fill=fill)
+        Returns JSON {game_id, url, format, options {fog_of_war, melee_base, ranged_base, turret}, rated:
+        false, seats [{slot, label}], queued_ahead, next}. Then game(game_id, wait_s=50) until finished.
+        A paused (disabled) strategy cannot be seated. Custom games never change ratings (see
+        strategy(name)["sandbox"] for those); quota: a few games waiting at a time and a daily cap, and
+        the quota error names the games to wait for. The formats of 2020 are still understood as names:
+        Round2 = FFA, Finals = Duel, Round1 = FFA with fog_of_war=false and everything given."""
+        return await run(ctx, "play", opponents=opponents, format=format, mine=mine, seed=seed, fill=fill,
+                         fog_of_war=fog_of_war, melee_base=melee_base, ranged_base=ranged_base, turret=turret)
 
     @mcp.tool(annotations=WRITE)
     async def set_strategy(ctx: Context, name: str, enabled: bool | None = None, title: str | None = None,

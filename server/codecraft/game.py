@@ -22,7 +22,7 @@ from docker.types import DeviceRequest, IPAMConfig, IPAMPool, LogConfig, Ulimit
 
 from . import replay as R
 from .builder import Builder, EngineImage
-from .config import MAX_TICKS, SEATS, Config
+from .config import MAX_TICKS, SEATS, Config, format_label, game_options, points_table
 from .db import DB, LeaseLost
 from .strategies import Strategy
 
@@ -194,11 +194,14 @@ class GameRunner:
     # ------------------------------------------------------------------
     def run(self, fmt: str, players: list[PlayerSpec], seed: int | None = None, tag: str | None = None,
             kind: str = "sandbox", created_by: int | None = None, rated: bool = True,
-            game_id: int | None = None) -> GameOutcome:
+            game_id: int | None = None, options: dict | None = None) -> GameOutcome:
+        """`options`: a custom game's own start (config.GAME_OPTIONS); such a game is not rated."""
         if fmt not in SEATS:
             raise ValueError(f"unknown format {fmt!r}; expected one of {list(SEATS)}")
         if len(players) != SEATS[fmt]:
             raise ValueError(f"{fmt} needs exactly {SEATS[fmt]} players, got {len(players)}")
+        options = game_options(options)
+        rated = rated and options is None
         limits = self.cfg["limits"]
         seats = []
         for slot, spec in enumerate(players):
@@ -212,7 +215,8 @@ class GameRunner:
             seats.append(seat)
 
         if game_id is None:
-            game_id = self.db.create_game(fmt, seed, tag, kind=kind, created_by=created_by, rated=rated)
+            game_id = self.db.create_game(fmt, seed, tag, kind=kind, created_by=created_by, rated=rated,
+                                          options=options)
         gdir = self.cfg.games_dir / f"{game_id:06d}"
         gdir.mkdir(parents=True, exist_ok=True)
         names = [re.sub(r"[^\w.@-]", "_", s.name)[:40] for s in seats]
@@ -231,7 +235,7 @@ class GameRunner:
                 if seat.is_tcp:
                     seat.network, seat.engine_ip = self._seat_network(name, game_id, seat.slot)
                     networks.append(seat.network)
-            engine_config = self._engine_config(fmt, seats, seed)
+            engine_config = self._engine_config(fmt, seats, seed, options)
             (gdir / "config.json").write_text(json.dumps(redacted(engine_config), indent=2))
             engine = self._start_engine(name, seats, engine_config, names, image)
             if any(s.is_tcp for s in seats):
@@ -273,7 +277,8 @@ class GameRunner:
                             [s.row() for s in seats], rated)
         outcome = GameOutcome(game_id, fmt, seed, status, error, duration, gdir, seats, rows)
         (gdir / "meta.json").write_text(json.dumps({
-            "id": game_id, "format": fmt, "kind": kind, "rated": rated, "status": status, "error": error,
+            "id": game_id, "format": fmt, "options": options, "kind": kind, "rated": rated, "status": status,
+            "error": error,
             "duration_sec": round(duration, 1), "players": rows,
         }, indent=2, default=str))
         log.info("game %d: %s in %.0fs: %s", game_id, status, duration,
@@ -281,8 +286,8 @@ class GameRunner:
         if status == "finished" and R.replay_file(gdir) is not None:     # plain, or sent up and compressed
             try:   # the link-preview image, so a shared link shows the board at once
                 from . import preview
-                preview.ensure(gdir, [r["label"] or r["strategy"] or "empty" for r in rows], game_id, fmt,
-                               footer=preview.site_host(self.cfg["auth"].get("base_url")))
+                preview.ensure(gdir, [r["label"] or r["strategy"] or "empty" for r in rows], game_id,
+                               format_label(fmt, options), footer=preview.site_host(self.cfg["auth"].get("base_url")))
             except Exception as exc:  # noqa: BLE001
                 log.warning("game %d: preview image not rendered: %s", game_id, exc)
         self._publish("final", game_id, gdir)
@@ -302,7 +307,7 @@ class GameRunner:
         for attempt in range(5):
             try:
                 return self.db.finish_game(game_id, status, error, duration, seed, rows,
-                                           self.cfg["rating"], self.cfg["points"][fmt], rated=rated,
+                                           self.cfg["rating"], points_table(self.cfg["points"], fmt), rated=rated,
                                            leagues_cfg=self.cfg["leagues"])
             except LeaseLost as exc:
                 log.warning("game %d: not recorded: %s", game_id, exc)
@@ -319,7 +324,7 @@ class GameRunner:
         return [dict(r, place=None, points=None, rating_before=None, rating_after=None) for r in rows]
 
     # ------------------------------------------------------------------
-    def _engine_config(self, fmt: str, seats: list[Seat], seed: int | None) -> dict:
+    def _engine_config(self, fmt: str, seats: list[Seat], seed: int | None, options: dict | None = None) -> dict:
         players = []
         for seat in seats:
             if seat.strategy is None:
@@ -334,7 +339,8 @@ class GameRunner:
                     "timeout": seat.limits.get("tick_timeout_sec"),
                     "token": seat.token,
                 }})
-        return {"seed": seed, "game": {"Create": fmt}, "players": players}
+        # the ladder's game by its name (the engine holds it to its seats), a custom start as the engine's Options
+        return {"seed": seed, "game": {"Create": {"Options": options} if options else fmt}, "players": players}
 
     def _seat_network(self, name: str, game_id: int, slot: int):
         """An internal network for one seat with a fixed subnet, so the engine's address on it is known before

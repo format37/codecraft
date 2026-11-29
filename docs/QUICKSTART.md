@@ -71,8 +71,10 @@ ourselves yet: tell us how it goes. **From source**: `make -C sim-cpp` in the [s
 g++ or clang and C++17 (on Windows, MSYS2's UCRT64 g++).
 
 Either way the viewer opens at <http://127.0.0.1:31000/> (the binary opens the browser for you; with Docker, open it
-yourself). Its config screen offers a Round 1 game: seat 1 is a TCP seat on port 31001 for your strategy, the other
-three are the engine's built-in bot, which plays the starter's strategy. Press **Start**: the runner now waits for
+yourself). Its config screen offers the ladder's game, one against one (fog of war; a builder base and one builder
+to start with): seat 1 is a TCP seat on port 31001 for your strategy, seat 2 the engine's built-in bot, which plays
+the starter's strategy. The same screen has the game of four players, and a custom game with a start of your own
+choosing: no fog of war, a melee base, a ranged base or a turret given. Press **Start**: the runner now waits for
 your strategy to connect.
 
 {% if runner_version %}This server plays engine version `{{ runner_version }}` today (every game page names the

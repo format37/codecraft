@@ -1,7 +1,7 @@
 <tr>
   <td><a href="/games/{{ g.id }}">#{{ g.id }}</a></td>
   <td><span class="tag kind-{{ g.kind }}">{{ g.kind }}</span></td>
-  <td>{{ g.format }}</td>
+  <td>{{ game_format(g) }}</td>
   <td>
     {% for p in players.get(g.id, []) %}
       {% if p.strategy %}<a href="/strategies/{{ p.strategy }}">{{ p.label or p.strategy }}</a>{% else %}<span class="muted">empty</span>{% endif %}

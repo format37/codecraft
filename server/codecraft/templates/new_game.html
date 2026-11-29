@@ -2,8 +2,11 @@
 {% block content %}
 <h1>Custom game</h1>
 <form method="post" action="/games/new" class="card" style="max-width:560px">
-  <div class="field"><label>Format</label>
-    <select name="format" id="fmt" onchange="updateSeats()">{% for f in formats %}<option value="{{ f }}">{{ f }} ({{ SEATS[f] }} players{% if f == 'Round1' %}, no fog{% elif f == 'Round2' %}, fog, builders only{% else %}, fog, 1v1{% endif %})</option>{% endfor %}</select></div>
+  <div class="field"><label>Players</label>
+    <select name="format" id="fmt" onchange="updateSeats()">{% for f in formats %}<option value="{{ f }}">{{ format_names[f] }}</option>{% endfor %}</select></div>
+  <div class="field"><label>Start</label><input type="hidden" name="start" value="1">
+    {% for key, on in game_options.items() %}<label style="display:inline-block;margin-right:14px;font-weight:normal"><input type="checkbox" name="{{ key }}"{% if on %} checked{% endif %}> {{ option_names[key] }}</label>{% endfor %}
+    <p class="muted" style="margin:4px 0 0">Every player starts with a builder base and one builder. Fog of war and nothing given is the ladder's game; a melee base and a ranged base come with one unit of their kind.</p></div>
   {% for slot in range(4) %}
   <div class="field seat" data-slot="{{ slot }}"><label>Seat {{ slot + 1 }}</label>
     <select name="seat{{ slot }}">{% for o in options %}<option value="{{ o.value }}">{{ o.label }}{% if o.gpu %} [gpu]{% endif %}</option>{% endfor %}</select></div>

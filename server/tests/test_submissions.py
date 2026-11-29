@@ -73,7 +73,7 @@ def test_submit_zip_creates_strategy_version_and_quota(tmp_path):
 def test_queued_custom_game_round_trip(tmp_path):
     cfg, db = make_root(tmp_path)
     user = dict(db.create_user("u@b.co", "U"))
-    gid = db.queue_game("Finals", 7, user["id"], [
+    gid = db.queue_game("Duel", 7, user["id"], [
         {"slot": 0, "strategy": "bot1", "version_id": None, "image": "img:1", "label": "bot1"},
         {"slot": 1, "strategy": None},
     ])

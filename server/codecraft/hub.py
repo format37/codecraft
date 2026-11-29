@@ -34,7 +34,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from .announce import Announcer
-from .config import Config
+from .config import Config, points_table
 from .db import DB, LeaseLost, hours_since, ts
 
 log = logging.getLogger("codecraft.hub")
@@ -148,7 +148,7 @@ def router(cfg: Config, db: DB, announcer: Announcer | None = None) -> APIRouter
             args["rating_cfg"] = cfg["rating"]
             args["leagues_cfg"] = cfg["leagues"]
             if game is not None:
-                args["points_table"] = cfg["points"][game["format"]]
+                args["points_table"] = points_table(cfg["points"], game["format"])
         try:
             result = fn(*bound.args, **bound.kwargs)
         except LeaseLost as exc:

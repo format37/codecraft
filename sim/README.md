@@ -28,7 +28,7 @@ codecraft_sim/        the engine (Python 3.10+, standard library only)
   rules.py            one turn of the game: pathfinding, attacks, builds, repairs, movement, the end of the tick
   pathfind.py         the A* of move orders and hunting auto-attacks, as the official engine runs it
   view.py             what a seat is sent: fog of war, its own frame, and the way back for its actions
-  mapgen.py           the presets (Round1, Round2, Finals, Custom) and our map generator
+  mapgen.py           the games (Duel, FFA, Options, the names of 2020, Custom) and our map generator
   players.py          the seats: TCP clients (the official protocol, timeouts, crashes), Empty, QuickStart
   quickstart.py       the built-in bot: the starter strategy of format37/codecraft-starter
   engine.py           the game loop: seats, views, orders, turns, the replay, results.json
@@ -55,11 +55,15 @@ docker build -t codecraft/sim:dev . && docker run --rm -v $PWD:/game codecraft/s
     --batch-mode --save-results /game/results.json --save-replay /game/replay.dat
 ```
 
-`game.json` is the official runner's config: `{"seed": 7, "game": {"Create": "Round1"}, "players": ["QuickStart",
+`game.json` is the official runner's config: `{"seed": 7, "game": {"Create": "FFA"}, "players": ["QuickStart",
 "QuickStart", "QuickStart", "QuickStart"]}`; a seat is `{"Tcp": {"host", "port", "accept_timeout", "timeout",
 "token"}}` (a null host listens on 127.0.0.1, a null token takes any token), `"QuickStart"` or `{"Empty": null}`;
-the game `{"Create": "Round1" | "Round2" | "Finals" | {"Custom": {...}}}` or `{"LoadFrom": "/abs/state.json"}`. The
-server runs it when config.yaml says `engine: {image: codecraft/sim, context: sim}` (or CW_ENGINE_IMAGE /
+the game `{"Create": ...}` or `{"LoadFrom": "/abs/state.json"}`. `Create` takes `"Duel"` or `"FFA"`, the ladder's
+game (fog of war, a builder base and a builder each) for two and for four seats; `{"Options": {"fog_of_war": true,
+"melee_base": false, "ranged_base": false, "turret": false}}`, that game with a start of its own for any number of
+seats (every key may be left out: these are the ladder's values; a base comes with one unit of its kind); the
+official runner's names `"Round1"` (no fog of war, everything given), `"Round2"` and `"Finals"` (the ladder's game),
+and its `{"Custom": {...}}`, which names every value itself. The server runs it when config.yaml says `engine: {image: codecraft/sim, context: sim}` (or CW_ENGINE_IMAGE /
 CW_ENGINE_CONTEXT); without a tag of its own the image is tagged with the hash of its source. A 4-player game of
 1000 ticks takes about a minute in pure Python, plus the players' time.
 

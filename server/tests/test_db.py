@@ -17,7 +17,7 @@ def test_finish_game_updates_ratings_and_stats(tmp_path):
     db = DB(tmp_path / "t.db")
     for n in ("a", "b", "c"):
         db.upsert_strategy(strategy(n), 1200)
-    gid = db.create_game("Round1", 11187186611345202053)  # a real engine seed, >= 2**63
+    gid = db.create_game("FFA", 11187186611345202053)  # a real engine seed, >= 2**63
     rows = db.finish_game(gid, "finished", None, 12.5, 11187186611345202053, [
         dict(slot=0, strategy="a", image="img", score=100, crashed=False, comment=None, cpu_sec=1.0),
         dict(slot=1, strategy="b", image="img", score=50, crashed=False, comment=None, cpu_sec=None),
@@ -40,7 +40,7 @@ def test_aborted_game_changes_nothing(tmp_path):
     db = DB(tmp_path / "t.db")
     db.upsert_strategy(strategy("a"), 1200)
     db.upsert_strategy(strategy("q", builtin="QuickStart"), 1200)
-    gid = db.create_game("Finals", None)
+    gid = db.create_game("Duel", None)
     db.finish_game(gid, "aborted", "engine died", 1.0, None, [
         dict(slot=0, strategy="a", image="img", score=0, crashed=False, comment=None, cpu_sec=None),
         dict(slot=1, strategy="q", image=None, score=0, crashed=False, comment=None, cpu_sec=None),
@@ -53,7 +53,7 @@ def test_unrated_game_keeps_ratings_and_stats(tmp_path):
     db = DB(tmp_path / "t.db")
     db.upsert_strategy(strategy("a"), 1200)
     db.upsert_strategy(strategy("b"), 1200)
-    gid = db.create_game("Finals", None, kind="custom", rated=False)
+    gid = db.create_game("Duel", None, kind="custom", rated=False)
     rows = db.finish_game(gid, "finished", None, 1.0, 5, [
         dict(slot=0, strategy="a", image="img", score=10, crashed=False, comment=None, cpu_sec=None, label="a-v1"),
         dict(slot=1, strategy="b", image="img", score=5, crashed=False, comment=None, cpu_sec=None),
@@ -77,7 +77,7 @@ def test_migration_adds_columns_to_an_old_database(tmp_path):
             place INTEGER, points INTEGER, crashed INTEGER, comment TEXT, cpu_sec REAL, rating_before REAL, rating_after REAL,
             PRIMARY KEY (game_id, slot));
         INSERT INTO strategies(name, rating) VALUES ('old', 1234);
-        INSERT INTO games(format, seed, status) VALUES ('Round1', 42, 'finished');
+        INSERT INTO games(format, seed, status) VALUES ('FFA', 42, 'finished');
     """)
     con.commit(); con.close()
     db = DB(path)
@@ -94,7 +94,7 @@ def test_rename_strategy_touches_rows_versions_and_seats(tmp_path):
         db.upsert_strategy(strategy(n, builtin="QuickStart" if n == "q" else None), 1200)
     db.set_image("old", "codecraft/strategy-old:abc", "abc")
     vid = db.create_version("old", None, "zip", "submissions/x", None, "python", False, False, None, "first")
-    gid = db.create_game("Finals", None)
+    gid = db.create_game("Duel", None)
     db.finish_game(gid, "finished", None, 1.0, 1, [
         dict(slot=0, strategy="old", image="codecraft/strategy-old:abc", score=1, crashed=False, comment=None, cpu_sec=None),
         dict(slot=1, strategy="q", image=None, score=0, crashed=False, comment=None, cpu_sec=None),
@@ -121,11 +121,11 @@ def test_sandbox_games_since_counts_recent_sandbox_seats_only(tmp_path):
         db.upsert_strategy(strategy(n), 1200)
     seats = lambda: [dict(slot=0, strategy="a", image="img", score=1, crashed=False, comment=None, cpu_sec=None),
                      dict(slot=1, strategy="b", image="img", score=0, crashed=False, comment=None, cpu_sec=None)]
-    gid = db.create_game("Finals", 1)
+    gid = db.create_game("Duel", 1)
     db.finish_game(gid, "finished", None, 1.0, 1, seats(), RATING, [2, 0])
-    custom = db.create_game("Finals", 2, kind="custom", rated=False)
+    custom = db.create_game("Duel", 2, kind="custom", rated=False)
     db.finish_game(custom, "finished", None, 1.0, 2, seats(), RATING, [2, 0])
-    db.create_game("Finals", 3)                                   # running: counts, the seats are taken
+    db.create_game("Duel", 3)                                   # running: counts, the seats are taken
     assert db.sandbox_games_since("a", since(24)) == 1
     assert db.sandbox_games_since("b", since(24)) == 1
     assert db.sandbox_games_since("a", since(-24)) == 0           # nothing in the future
@@ -148,17 +148,17 @@ def test_a_new_build_carries_on_from_the_old_one_and_is_rated_by_its_own_games(t
     db.upsert_strategy(strategy("bot"), 1200)
     db.set_image("bot", "img:1", "1")
     for _ in range(6):
-        play(db, "Finals", [("bot", "img:1", 0), ("q", None, 10)])
+        play(db, "Duel", [("bot", "img:1", 0), ("q", None, 10)])
     old = db.strategy("bot")
     assert old["rating"] < 1200 and old["build_games"] == 6 and old["rating_sd"] < 350
     db.set_image("bot", "img:2", "2")                    # a new version: no game yet
     db.rerate(RATING)
     fresh = db.strategy("bot")
     assert abs(fresh["rating"] - old["rating"]) < 0.5 and fresh["build_games"] == 0 and abs(fresh["rating_sd"] - 200) < 1
-    rows = play(db, "Finals", [("bot", "img:2", 10), ("q", None, 0)])
+    rows = play(db, "Duel", [("bot", "img:2", 10), ("q", None, 0)])
     assert abs(rows[0]["rating_before"] - old["rating"]) < 0.5 and rows[0]["rating_after"] > rows[0]["rating_before"] + 50
     for _ in range(5):
-        play(db, "Finals", [("bot", "img:2", 10), ("q", None, 0)])
+        play(db, "Duel", [("bot", "img:2", 10), ("q", None, 0)])
     assert db.strategy("bot")["rating"] > db.strategy("q")["rating"] and db.strategy("bot")["build_games"] == 6
     builds = {r["image"]: r for r in db.q("SELECT * FROM build_ratings WHERE strategy='bot'")}
     assert builds["img:1"]["rating"] < builds["img:2"]["rating"] and builds["img:1"]["games"] == 6
@@ -172,8 +172,8 @@ def test_rerate_with_history_gives_what_the_games_gave_as_they_were_played(tmp_p
         db.set_image(n, f"img/{n}", n)
     scores = [(4, 3, 2, 1), (1, 4, 3, 2), (4, 4, 1, 0), (3, 1, 4, 2)]
     for sc in scores:
-        play(db, "Round1", [(n, f"img/{n}", v) for n, v in zip("abcd", sc)])
-    play(db, "Finals", [("a", "img/a", 5), ("d", "img/d", 1)])
+        play(db, "FFA", [(n, f"img/{n}", v) for n, v in zip("abcd", sc)])
+    play(db, "Duel", [("a", "img/a", 5), ("d", "img/d", 1)])
     live = {r["name"]: r["rating"] for r in db.strategies()}
     seats = [(r["game_id"], r["slot"], r["rating_before"], r["rating_after"]) for r in
              db.q("SELECT * FROM game_players ORDER BY game_id, slot")]
@@ -195,14 +195,14 @@ def test_the_builtin_bot_is_rated_per_engine_and_fills_seats_as_one_player(tmp_p
     db.upsert_strategy(strategy("q", builtin="QuickStart"), 1200)
     db.upsert_strategy(strategy("bot"), 1200)
     db.set_image("bot", "img:1", "1")
-    rows = play(db, "Round1", [("bot", "img:1", 5), ("q", None, 9), ("q", None, 3), ("q", None, 1)], engine="engine:1")
+    rows = play(db, "FFA", [("bot", "img:1", 5), ("q", None, 9), ("q", None, 3), ("q", None, 1)], engine="engine:1")
     # one game of two players: the bot stood above the engine's in two duels of three
     assert rows[0]["rating_after"] > 1200 > rows[1]["rating_after"] and rows[1]["rating_after"] == rows[2]["rating_after"]
     for _ in range(4):
-        play(db, "Finals", [("bot", "img:1", 9), ("q", None, 1)], engine="engine:1")
+        play(db, "Duel", [("bot", "img:1", 9), ("q", None, 1)], engine="engine:1")
     weak = db.strategy("q")["rating"]
     for _ in range(4):
-        play(db, "Finals", [("bot", "img:1", 1), ("q", None, 9)], engine="engine:2")     # the engine's bot got better
+        play(db, "Duel", [("bot", "img:1", 1), ("q", None, 9)], engine="engine:2")     # the engine's bot got better
     builds = {r["image"]: r for r in db.q("SELECT * FROM build_ratings WHERE strategy='q'")}
     assert set(builds) == {"engine:1", "engine:2"} and builds["engine:2"]["rating"] > builds["engine:1"]["rating"]
     assert db.strategy("q")["rating"] == builds["engine:2"]["rating"] > weak and db.strategy("q")["build_games"] == 4
@@ -251,10 +251,13 @@ def test_sandbox_state_placement_then_the_interval(tmp_path):
     worker = {"sandbox_games_per_build": 3, "sandbox_interval_hours": 1, "sandbox_interval_max_hours": 24}
     state = db.sandbox_state(worker, "a", "img/a")
     assert state["placing"] == 3 and state["overdue"] is None and state["games"] == 0 and state["last_game_at"] is None
-    for fmt in ("Finals", "Round1", "Finals"):
+    for fmt in ("Duel", "Round1", "Finals"):
         play(db, fmt, [("a", "img/a", 2), ("b", "img/b", 1)])
-    state = db.sandbox_state(worker, "a", "img/a")
-    assert state["placing"] == 0 and state["games"] == 3 and state["formats"] == {"Finals": 2, "Round1": 1}
+    state = db.sandbox_state(worker, "a", "img/a")       # a Round1 game of 2020 is not a game of the ladder's
+    assert state["placing"] == 1 and state["games"] == 2 and state["formats"] == {"Duel": 2, "Round1": 1}
+    play(db, "Round2", [("a", "img/a", 2), ("b", "img/b", 1)])
+    state = db.sandbox_state(worker, "a", "img/a")       # Finals was Duel and Round2 was FFA
+    assert state["placing"] == 0 and state["games"] == 3 and state["formats"] == {"Duel": 2, "FFA": 1, "Round1": 1}
     assert state["interval_hours"] == 1 and -1.0 <= state["overdue"] < -0.99     # played just now: due in an hour
     with db.tx() as c:
         c.execute("UPDATE games SET created_at='2026-01-01 00:00:00'")
@@ -262,7 +265,8 @@ def test_sandbox_state_placement_then_the_interval(tmp_path):
     assert state["interval_hours"] == 24 and state["overdue"] > 0                # an old build: once a day, and due
     assert db.sandbox_state({**worker, "sandbox_interval_hours": 0}, "a", "img/a")["overdue"] is None
     assert db.sandbox_state(worker, "a", "img/a2")["placing"] == 3               # a new build starts over
-    assert db.sandbox_duels("a", "img/a", ["Finals"]) == {"b": 2} and db.sandbox_duels("a", "img/a", []) == {}
+    assert db.sandbox_duels("a", "img/a", ["Duel"]) == {"b": 1} and db.sandbox_duels("a", "img/a", []) == {}
+    assert db.sandbox_duels("a", "img/a", ["Duel", "Finals"]) == {"b": 2}
 
 
 def test_reset_ratings_takes_the_played_games_out_of_the_fit(tmp_path):
@@ -270,7 +274,7 @@ def test_reset_ratings_takes_the_played_games_out_of_the_fit(tmp_path):
     for n in ("a", "b"):
         db.upsert_strategy(strategy(n), 1200)
         db.set_image(n, f"img/{n}", n)
-    play(db, "Finals", [("a", "img/a", 2), ("b", "img/b", 1)], leagues=LEAGUES)
+    play(db, "Duel", [("a", "img/a", 2), ("b", "img/b", 1)], leagues=LEAGUES)
     assert db.strategy("a")["rating"] > 1200
     db.reset_ratings(1200)
     db.rerate(RATING)

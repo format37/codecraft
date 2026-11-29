@@ -13,7 +13,7 @@ import docker
 from . import monitoring
 from .auth import Auth, Mailer
 from .builder import BuildError, Builder
-from .config import SEATS, Config
+from .config import OLD_FORMATS, SEATS, Config, format_label, resolve_format
 from .db import DB
 from .game import GameRunner, PlayerSpec
 from .strategies import Strategy, load_strategies, strategy_from_row
@@ -120,9 +120,17 @@ def cmd_play(args):
     client = _docker()
     runner = GameRunner(cfg, client, db)
     players = _resolve_players(args.players, db, seeds)
-    seats = SEATS[args.format]
+    try:
+        fmt, options = resolve_format(args.format or ("Duel" if len(players) <= 2 else "FFA"),
+                                      {"fog_of_war": not args.no_fog, "melee_base": args.melee_base,
+                                       "ranged_base": args.ranged_base, "turret": args.turret})
+    except ValueError as exc:
+        sys.exit(str(exc))
+    if options and not args.unrated:
+        sys.exit(f"{format_label(fmt, options)}: a game with a start of its own is not rated; add --unrated")
+    seats = SEATS[fmt]
     if len(players) > seats:
-        sys.exit(f"{args.format} has {seats} seats")
+        sys.exit(f"{fmt} has {seats} seats")
     filler = None
     if cfg["matchmaking"].get("fill_with_builtin", True):
         row = db.strategy("quickstart")
@@ -130,8 +138,8 @@ def cmd_play(args):
     while len(players) < seats:
         players.append(filler or PlayerSpec(None))
     for _ in range(args.repeat):
-        outcome = runner.run(args.format, players, seed=args.seed, tag=args.tag, kind="custom" if args.unrated else "sandbox",
-                             rated=not args.unrated)
+        outcome = runner.run(fmt, players, seed=args.seed, tag=args.tag, kind="custom" if args.unrated else "sandbox",
+                             rated=not args.unrated, options=options)
         print(f"game #{outcome.game_id}: {outcome.status}" + (f" ({outcome.error})" if outcome.error else ""))
         for row in outcome.rows:
             rating = "" if row["rating_after"] is None else f"  rating {row['rating_before']:.0f} -> {row['rating_after']:.0f}"
@@ -214,6 +222,15 @@ def cmd_rerate(args):
     _print_ladder(cfg, db)
 
 
+def cmd_unrate(args):
+    cfg, db, _ = _context(args)
+    games = db.unrate_format(args.format, cfg["rating"])
+    db.update_leagues(cfg["leagues"], force=True)
+    print(f"{games} rated {args.format} game(s) taken out of the ladder (they stay in the history); the statistics "
+          f"counted and the ratings fitted anew from the games that count, the league lines drawn anew")
+    _print_ladder(cfg, db)
+
+
 def cmd_leagues(args):
     cfg, db, _ = _context(args)
     db.update_leagues(cfg["leagues"], force=args.redraw)
@@ -228,7 +245,8 @@ def cmd_games(args):
         line = ", ".join(f"{p['label'] or p['strategy'] or 'empty'}={p['score']}" + ("!" if p["crashed"] else "")
                          for p in players.get(g["id"], []))
         dur = f"{g['duration_sec']:.0f}s" if g["duration_sec"] else "-"
-        print(f"#{g['id']:<5} {g['kind']:<8} {g['format']:<7} {g['status']:<9} {dur:>6}  {line}" + (f"  [{g['error']}]" if g["error"] else ""))
+        print(f"#{g['id']:<5} {g['kind']:<8} {format_label(g['format'], g['options']):<9} {g['status']:<9} {dur:>6}  {line}"
+              + (f"  [{g['error']}]" if g["error"] else ""))
 
 
 def cmd_cleanup(args):
@@ -355,9 +373,15 @@ def main(argv=None):
     p.set_defaults(func=cmd_build)
 
     p = sub.add_parser("play", help="play one game now")
-    p.add_argument("--format", choices=sorted(SEATS), default="Round1")
+    p.add_argument("--format", choices=list(SEATS) + list(OLD_FORMATS),
+                   help="Duel (1v1) or FFA (4 players), the ladder's game; default: Duel for up to two --players, "
+                        "else FFA. The names of 2020 say their game: Round1 is FFA with --no-fog and every building")
     p.add_argument("--players", nargs="+", required=True,
                    help="strategy names (name@N = version N, or 'empty'); missing seats get QuickStart")
+    p.add_argument("--no-fog", action="store_true", help="a start of its own (with --unrated): no fog of war")
+    p.add_argument("--melee-base", action="store_true", help="... every player starts with a melee base and a melee unit")
+    p.add_argument("--ranged-base", action="store_true", help="... with a ranged base and a ranged unit")
+    p.add_argument("--turret", action="store_true", help="... with a turret")
     p.add_argument("--seed", type=int)
     p.add_argument("--repeat", type=int, default=1)
     p.add_argument("--tag", default="manual")
@@ -385,6 +409,10 @@ def main(argv=None):
     p = sub.add_parser("rerate", help="fit the ratings anew from every rated game (after a change of `rating` in config.yaml)")
     p.add_argument("--history", action="store_true", help="also the rating before and after every past game")
     p.set_defaults(func=cmd_rerate)
+    p = sub.add_parser("unrate", help="take the rated games of one format out of the ladder: they stay in the history "
+                                      "and no longer count; statistics, ratings and league lines are made anew")
+    p.add_argument("--format", required=True, help="the format as the games carry it, e.g. Round1")
+    p.set_defaults(func=cmd_unrate)
     p = sub.add_parser("leagues", help="place the strategies in their leagues and print the ladder")
     p.add_argument("--redraw", action="store_true", help="draw the lines anew now (they are drawn every Monday)")
     p.set_defaults(func=cmd_leagues)

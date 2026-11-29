@@ -24,12 +24,13 @@ Live instance: https://codecraft.day
 - **Submissions**: zip upload or public git URL, any of the 15 official client languages, optional
   GPU (CUDA) and merge mode. Each submission is a numbered version; a successful build becomes
   the active one. Build logs and your bot's own output are visible only to you.
-- **Sandbox**: every new build plays its placement games (Round1 / Round2 / Finals, rating-aware
-  matchmaking), then a rated game an hour, less often as the build ages, so the ladder never stands
-  still. The ratings are one fit over every rated game, on the Elo scale, each with its standard error.
+- **Sandbox**: one game on the ladder, fog of war and a builder base and a builder to start with, in two
+  formats: 1v1 and 4 players. Every new build plays its placement games (rating-aware matchmaking),
+  then a rated game an hour, less often as the build ages, so the ladder never stands still. The ratings are one fit over every rated game, on the Elo scale, each with its standard error.
   No rounds, no deadlines; leagues by strength, clustered from the ratings once a week
   ([docs/arena.md](docs/arena.md), rendered at `/rules` with the numbers of `config.yaml`).
-- **Custom games**: any format, any seats (including your own older versions), unrated.
+- **Custom games**: either format, any seats (including your own older versions), a seed and a start
+  of your own choosing (no fog of war, a melee base, a ranged base, a turret given), unrated.
 - **Replay viewer** in the browser, the local runner's own: the official `replay.dat` is decoded
   ([docs/replay-format.md](docs/replay-format.md)). A game link pasted into Telegram, Slack or Discord shows
   the final board (Open Graph preview image).
@@ -92,7 +93,8 @@ The site and the games can also live on different machines: the site and the dat
 CLI (`./cw`, through the compose `cli` service or a local venv):
 
 ```bash
-./cw play --format Finals --players mybot@2 mybot --unrated   # version 2 vs the active one
+./cw play --players mybot@2 mybot --unrated   # 1v1, version 2 vs the active one (three or four players: FFA)
+./cw play --players mybot --unrated --no-fog --melee-base --ranged-base --turret   # a start of its own
 ./cw submit --name friend --language java --zip friend.zip --owner friend@mail
 ./cw invite --note "for Ivan"      ./cw users      ./cw admin you@mail
 ./cw ladder      ./cw games      ./cw replay 15 --json out.json

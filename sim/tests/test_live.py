@@ -320,11 +320,15 @@ def test_the_config_screen(tmp_path):
         assert until(lambda: stream.named("config"))
         offer = stream.named("config")[0]
         assert offer["seed"] is None and offer["config"]["seed"] is None
+        assert offer["config"]["game"] == {"Create": "Duel"}, "the ladder's game, one against one"
         assert offer["config"]["players"] == [{"Tcp": {"host": None, "port": 31001, "accept_timeout": None,
-                                                         "timeout": None, "token": None}}] + ["QuickStart"] * 3
+                                                         "timeout": None, "token": None}}, "QuickStart"]
         post(port, "/start", {"config": {"seed": 1, "game": {"Create": "Round9"}, "players": ["QuickStart"] * 2}})
         assert until(lambda: len(stream.named("config")) == 2)
         assert "Round9" in stream.named("config")[1]["error"]
+        post(port, "/start", {"config": {"seed": 1, "game": {"Create": "FFA"}, "players": ["QuickStart"] * 3}})
+        assert until(lambda: len(stream.named("config")) == 3)
+        assert "FFA is a game of 4 players, this config seats 3" in stream.named("config")[2]["error"]
         good = {"seed": 1, "game": {"Create": custom(25)}, "players": ["QuickStart", {"Empty": None}]}
         post(port, "/start", {"config": good})
         assert p.wait(60) == 0, "".join(log)

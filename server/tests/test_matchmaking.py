@@ -67,15 +67,16 @@ def test_a_placement_game_of_two_goes_to_the_opponent_met_least():
 def test_choose_format_respects_zero_weight_and_evens_out_a_builds_formats():
     rng = random.Random(0)
     for _ in range(50):
-        assert choose_format({"Round1": 0, "Round2": 1, "Finals": 0}, rng) == "Round2"
-    weights = {"Round1": 1, "Round2": 1, "Finals": 1}
-    assert choose_format(weights, rng, played={"Round1": 4, "Round2": 4, "Finals": 3}) == "Finals"
-    assert choose_format(weights, rng, played={"Round1": 2, "Finals": 2}) == "Round2"
-    assert choose_format({"Round1": 2, "Finals": 1}, rng, played={"Round1": 3, "Finals": 2}) == "Round1"
+        assert choose_format({"Duel": 0, "FFA": 1}, rng) == "FFA"
+    weights = {"Duel": 1, "FFA": 1}
+    assert choose_format(weights, rng, played={"Duel": 3, "FFA": 4}) == "Duel"
+    assert choose_format(weights, rng, played={"Duel": 2}) == "FFA"
+    assert choose_format(weights, rng, played={"Duel": 2, "Round1": 9}) == "FFA"     # a format no longer played
+    assert choose_format({"FFA": 2, "Duel": 1}, rng, played={"FFA": 3, "Duel": 2}) == "FFA"
     played = Counter()
     for _ in range(30):
         played[choose_format(weights, rng, played=played)] += 1
-    assert played == {"Round1": 10, "Round2": 10, "Finals": 10}
+    assert played == {"Duel": 15, "FFA": 15}
 
 
 def test_gpu_cap_limits_gpu_players_per_game():

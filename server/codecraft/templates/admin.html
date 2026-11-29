@@ -46,7 +46,7 @@
 <h2>Game queue</h2>
 <table>
 <tr><th>Game</th><th>Kind</th><th>Status</th><th>Since</th><th></th></tr>
-{% for g in queue %}<tr><td><a href="/games/{{ g.id }}">#{{ g.id }}</a> {{ g.format }}</td><td>{{ g.kind }}</td><td>{{ g.status }}</td><td class="muted">{{ g.started_at or g.created_at }}</td>
+{% for g in queue %}<tr><td><a href="/games/{{ g.id }}">#{{ g.id }}</a> {{ game_format(g) }}</td><td>{{ g.kind }}</td><td>{{ g.status }}</td><td class="muted">{{ g.started_at or g.created_at }}</td>
   <td>{% if g.status == 'queued' %}<form class="inline" method="post" action="/games/{{ g.id }}/cancel"><button class="small secondary">cancel</button></form>{% endif %}</td></tr>{% endfor %}
 {% if not queue %}<tr><td colspan="5" class="muted">empty</td></tr>{% endif %}
 </table>

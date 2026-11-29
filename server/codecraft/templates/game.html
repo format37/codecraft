@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block title %}Game #{{ game.id }}{% endblock %}
 {% block content %}
-<h1>Game #{{ game.id }} <span class="tag kind-{{ game.kind }}">{{ game.kind }}</span> <span class="tag">{{ game.format }}</span>
+<h1>Game #{{ game.id }} <span class="tag kind-{{ game.kind }}">{{ game.kind }}</span> <span class="tag">{{ game_format(game) }}</span>
   {% if game.status == 'finished' %}<span class="ok">finished</span>{% elif game.status in ('running','queued') %}<span class="tag">{{ game.status }}</span>{% else %}<span class="bad">{{ game.status }}</span>{% endif %}
   {% if not game.rated %}<span class="muted" style="font-size:14px">unrated</span>{% endif %}</h1>
 <p class="muted">seed {{ game.seed or '-' }} · created {{ game.created_at }} UTC{% if game.creator_name %} by {{ game.creator_name }}{% endif %}{% if game.duration_sec %} · {{ '%.0f'|format(game.duration_sec) }} s{% endif %}

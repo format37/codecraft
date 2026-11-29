@@ -2,10 +2,14 @@
 from __future__ import annotations
 
 import copy
+import json
+import logging
 import os
 from pathlib import Path
 
 import yaml
+
+log = logging.getLogger(__name__)
 
 DEFAULTS: dict = {
     "engine": {
@@ -24,8 +28,8 @@ DEFAULTS: dict = {
         "accept_timeout_sec": 60,
         "game_wall_timeout_sec": None,
     },
-    "formats": {"Round1": 1, "Round2": 1, "Finals": 1},
-    "points": {"Round1": [8, 4, 2, 1], "Round2": [8, 4, 2, 1], "Finals": [2, 0]},
+    "formats": {"Duel": 1, "FFA": 1},      # the ladder's games (SEATS) and how often the sandbox plays each
+    "points": {"Duel": [2, 0], "FFA": [8, 4, 2, 1]},
     "matchmaking": {"rating_sigma": 200, "include_builtin": True, "fill_with_builtin": True},
     "rating": {"initial": 1200, "prior_sd": 350, "version_sd": 200},   # one fit over every rated game (rating.py)
     "leagues": {"count": 3, "settled_games": 30, "margin": 40, "min_size": 1},   # leagues.py, docs/arena.md
@@ -115,8 +119,20 @@ DEFAULTS: dict = {
     },
 }
 
-# Seats per game format; the engine supports at most 4 players.
-SEATS = {"Round1": 4, "Round2": 4, "Finals": 2}
+# The ladder's game: fog of war, and a player starts with a builder base and one builder. Its formats are that game
+# by the number of seats: Duel is one against one, FFA four players, each for itself.
+SEATS = {"Duel": 2, "FFA": 4}
+FORMAT_NAMES = {"Duel": "1v1", "FFA": "4 players", "Round1": "Round 1", "Round2": "Round 2", "Finals": "Finals"}
+# A custom game may change the start (the engine's `Options`): no fog of war, and buildings given on top of the
+# builder base, a base with one unit of its kind. The values here are the ladder's game.
+GAME_OPTIONS = {"fog_of_war": True, "melee_base": False, "ranged_base": False, "turret": False}
+OPTION_NAMES = {"fog_of_war": "fog of war", "melee_base": "melee base", "ranged_base": "ranged base",
+                "turret": "turret"}
+# The formats of 2020, which the games played before the change of 2026-11-29 carry: Round2 and Finals were the
+# ladder's game (SAME_GAME), Round1 the game without fog of war and with everything given, four players.
+ROUND1_OPTIONS = {"fog_of_war": False, "melee_base": True, "ranged_base": True, "turret": True}
+OLD_FORMATS = {"Round1": ("FFA", ROUND1_OPTIONS), "Round2": ("FFA", None), "Finals": ("Duel", None)}
+SAME_GAME = {"Round2": "FFA", "Finals": "Duel"}
 MAX_TICKS = 1000
 LIMIT_KEYS = {"tick_timeout_sec", "cpu_time_sec", "memory_mb", "cpus", "pids", "accept_timeout_sec"}
 
@@ -131,6 +147,70 @@ def _tri(value):
     if v in ("0", "false", "no", "off"):
         return False
     return "auto"
+
+
+def game_options(raw) -> dict | None:
+    """The options of a game as it is stored and played: every option of GAME_OPTIONS, or None when they make the
+    ladder's game. `raw`: None, a dict naming some of them, or its JSON (a `games.options` cell). ValueError for an
+    option there is none of, or one that is not true or false."""
+    if isinstance(raw, str):
+        raw = json.loads(raw) if raw.strip() else None
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("the options of a game are an object")
+    out = dict(GAME_OPTIONS)
+    for key, value in raw.items():
+        if key not in GAME_OPTIONS:
+            raise ValueError(f"unknown option {key!r}; one of {', '.join(GAME_OPTIONS)}")
+        if not isinstance(value, bool):
+            raise ValueError(f"the option {key} is true or false")
+        out[key] = value
+    return None if out == GAME_OPTIONS else out
+
+
+def resolve_format(fmt: str, options=None) -> tuple[str, dict | None]:
+    """(format, options) of a game asked for by name: a format of SEATS with the options given, or a name of 2020,
+    which says both (Round1: FFA without fog of war and with everything given; Round2: FFA; Finals: Duel).
+    ValueError for another name."""
+    fmt = (fmt or "").strip()
+    if fmt in OLD_FORMATS:
+        if game_options(options) is not None:
+            raise ValueError(f"{fmt} is a format of 2020 with a start of its own: say Duel or FFA with the options")
+        fmt, options = OLD_FORMATS[fmt]
+    if fmt not in SEATS:
+        raise ValueError(f"unknown format {fmt!r}; one of {', '.join(SEATS)}")
+    return fmt, game_options(options)
+
+
+def stored_options(fmt: str, raw) -> dict:
+    """Every option of a stored game: its `options` cell, or what its format says (a Round1 game of 2020's formats
+    has no cell: it was played without fog of war and with everything given)."""
+    old = OLD_FORMATS.get(fmt, (None, None))[1]
+    return dict(GAME_OPTIONS, **(game_options(raw) or old or {}))
+
+
+def options_text(options: dict | None) -> str:
+    """What a game's options change, in words: "no fog of war, melee base, turret"; "" for the ladder's game."""
+    options = game_options(options) or GAME_OPTIONS
+    return ", ".join(([] if options["fog_of_war"] else ["no fog of war"])
+                     + [OPTION_NAMES[k] for k in ("melee_base", "ranged_base", "turret") if options[k]])
+
+
+def format_label(fmt: str, options=None) -> str:
+    """A game's format as the pages show it: "1v1", "4 players · no fog of war, turret", "Round 1"."""
+    changed = options_text(options)
+    return FORMAT_NAMES.get(fmt, fmt) + (f" · {changed}" if changed else "")
+
+
+def points_table(points: dict, fmt: str) -> list[int]:
+    """The tournament points per place of a format (config `points`); a format of 2020 has those of its seats."""
+    return points[OLD_FORMATS.get(fmt, (fmt, None))[0]]
+
+
+def game_names(fmt: str) -> list[str]:
+    """The names the games of a ladder format carry in the database: its own, and the one of 2020."""
+    return [fmt] + [old for old, new in SAME_GAME.items() if new == fmt]
 
 
 def deep_merge(base: dict, override: dict) -> dict:
@@ -159,6 +239,16 @@ class Config:
         legacy_timeout = data["worker"].pop("build_timeout_sec", None)   # before build.timeout_sec
         if legacy_timeout and "timeout_sec" not in (given.get("build") or {}):
             data["build"]["timeout_sec"] = legacy_timeout
+        for section in ("formats", "points"):       # a config.yaml of before 2026-11-29 names the formats of 2020
+            said = given.get(section) or {}
+            for old, new in SAME_GAME.items():
+                if old in said and new not in said:
+                    data[section][new] = said[old]
+            if section == "formats" and said.get("Round1"):
+                log.warning("config.yaml, formats: Round1 is no longer a format of the ladder (it is a custom game: "
+                            "four players, no fog of war, every building given); its weight is dropped")
+            for old in OLD_FORMATS:
+                data[section].pop(old, None)
         env = os.environ
         if env.get("CW_RESEND_API_KEY"):
             data["mail"]["resend_api_key"] = env["CW_RESEND_API_KEY"]

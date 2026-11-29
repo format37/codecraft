@@ -21,7 +21,7 @@ import docker
 from .announce import Announcer
 from . import remote
 from .builder import Builder, BuildError, EngineImage
-from .config import SEATS, Config
+from .config import SEATS, Config, game_names, resolve_format
 from .db import DB
 from .game import GameRunner, PlayerSpec
 from .matchmaking import Candidate, choose_format, pick_anchor, pick_players
@@ -105,8 +105,8 @@ class Worker:
             return choose_format(formats, self.rng), []
         fmt = choose_format(formats, self.rng, played=states[anchor.name]["formats"])
         seats = SEATS[fmt]
-        duels = self.db.sandbox_duels(anchor.name, specs[anchor.name].image,
-                                      [f for f in formats if SEATS.get(f) == 2]) if seats == 2 else None
+        duels = self.db.sandbox_duels(anchor.name, specs[anchor.name].image,       # the 1v1 games, of 2020 too
+                                      [n for f in SEATS if SEATS[f] == 2 for n in game_names(f)]) if seats == 2 else None
         max_gpu = int(self.cfg.get("gpu", "max_per_game", default=1) or 0) if self.gpu else 0
         names = pick_players(candidates, seats, float(mm.get("rating_sigma", 200)), self.rng, max_gpu=max_gpu,
                              duels=duels, anchor=anchor)
@@ -227,8 +227,11 @@ class Worker:
             specs = self.specs_for_game(game["id"])
             self.ensure_images(specs)
             seed = int(game["seed"]) if game["seed"] else None
-            self.runner.run(game["format"], specs, seed=seed, tag=game["tag"], kind=game["kind"],
-                            created_by=game["created_by"], rated=bool(game["rated"]), game_id=game["id"])
+            # a game queued under a name of 2020 (before the change of 2026-11-29) is played as what the name said
+            fmt, options = resolve_format(game["format"], game["options"] if "options" in game.keys() else None)
+            self.runner.run(fmt, specs, seed=seed, tag=game["tag"], kind=game["kind"],
+                            created_by=game["created_by"], rated=bool(game["rated"]), game_id=game["id"],
+                            options=options)
         except Exception as exc:  # noqa: BLE001
             log.exception("queued game %d failed", game["id"])
             self.db.mark_error(game["id"], f"{type(exc).__name__}: {exc}", self.name)

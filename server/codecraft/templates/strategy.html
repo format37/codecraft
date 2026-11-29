@@ -42,7 +42,7 @@
 <tr>
   <td><a href="/games/{{ g.id }}">#{{ g.id }}</a>{% if g.label and g.label != s.name %} <span class="muted">{{ g.label }}</span>{% endif %}</td>
   <td><span class="tag kind-{{ g.kind }}">{{ g.kind }}</span></td>
-  <td>{{ g.format }}</td>
+  <td>{{ game_format(g) }}</td>
   <td class="num">{{ g.slot + 1 }}</td>
   <td class="num">{{ g.score if g.score is not none else '-' }}</td>
   <td class="num">{{ g.place or '-' }}</td>

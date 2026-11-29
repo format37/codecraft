@@ -18,13 +18,20 @@ const int OCTAVES[2][2] = {{8, 2}, {4, 1}};
 const int DIRS[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
 const int64_t ONE = int64_t(1) << 16;
 
-std::vector<std::pair<EntityType, Vec2>> round1_entities() {
-    return {{T::BuilderBase, {5, 5}}, {T::BuilderUnit, {4, 4}}, {T::MeleeBase, {5, 15}}, {T::MeleeUnit, {4, 14}},
-            {T::RangedBase, {15, 5}}, {T::RangedUnit, {14, 4}}, {T::Turret, {15, 15}}};
-}
-
-std::vector<std::pair<EntityType, Vec2>> round2_entities() {
-    return {{T::BuilderBase, {5, 5}}, {T::BuilderUnit, {4, 4}}};
+// What a player starts with, for seat 0's corner, in the order the entities are numbered in: a builder base and a
+// builder, then what is given on top, a base with one unit of its kind.
+std::vector<std::pair<EntityType, Vec2>> starting_entities(bool melee_base, bool ranged_base, bool turret) {
+    std::vector<std::pair<EntityType, Vec2>> out = {{T::BuilderBase, {5, 5}}, {T::BuilderUnit, {4, 4}}};
+    if (melee_base) {
+        out.push_back({T::MeleeBase, {5, 15}});
+        out.push_back({T::MeleeUnit, {4, 14}});
+    }
+    if (ranged_base) {
+        out.push_back({T::RangedBase, {15, 5}});
+        out.push_back({T::RangedUnit, {14, 4}});
+    }
+    if (turret) out.push_back({T::Turret, {15, 15}});
+    return out;
 }
 
 struct Box {
@@ -229,13 +236,33 @@ Options preset(const std::string& name) {
     Options o;
     if (name == "Round1") {
         o.fog_of_war = false;
-        o.starting_entities = round1_entities();
-    } else if (name == "Round2" || name == "Finals") {
+        o.starting_entities = starting_entities(true, true, true);
+    } else if (name == "Duel" || name == "FFA" || name == "Round2" || name == "Finals") {
         o.fog_of_war = true;
-        o.starting_entities = round2_entities();
+        o.starting_entities = starting_entities(false, false, false);
+        o.seats = name == "Duel" ? 2 : name == "FFA" ? 4 : 0;
     } else {
-        throw std::invalid_argument("unknown variant `" + name + "`, expected one of Round1, Round2, Finals, `Custom`");
+        throw std::invalid_argument("unknown variant `" + name +
+                                    "`, expected one of Duel, FFA, Round1, Round2, Finals, `Options`, `Custom`");
     }
+    return o;
+}
+
+Options options_from_flags(const Json& d) {
+    if (d.kind != Json::Object) throw JsonError("`Options` is an object, {} for the ladder's game");
+    bool fog = true, melee = false, ranged = false, turret = false;
+    for (const auto& kv : d.obj) {
+        bool* flag = kv.first == "fog_of_war" ? &fog : kv.first == "melee_base" ? &melee
+                     : kv.first == "ranged_base" ? &ranged : kv.first == "turret" ? &turret : nullptr;
+        if (!flag)
+            throw JsonError("unknown option `" + kv.first +
+                            "`, expected one of fog_of_war, melee_base, ranged_base, turret");
+        if (kv.second.kind != Json::Bool) throw JsonError("the option `" + kv.first + "` is true or false");
+        *flag = kv.second.as_bool();
+    }
+    Options o;
+    o.fog_of_war = fog;
+    o.starting_entities = starting_entities(melee, ranged, turret);
     return o;
 }
 

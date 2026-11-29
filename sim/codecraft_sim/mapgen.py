@@ -1,12 +1,17 @@
 """The starting state of a `Create` game: the presets and our own map generator.
 
-    model = create(preset("Round2"), seats=4, rng=random.Random(seed))
+    model = create(preset("FFA"), seats=4, rng=random.Random(seed))
+    model = create(options_from_flags(config["game"]["Create"]["Options"]), seats, rng)
     model = create(options_from_json(config["game"]["Create"]["Custom"]), seats, rng)
 
-The presets, as measured on the official replays: an 80 x 80 map, 1000 ticks, `max_pathfind_nodes` 1000, no
-passive income, no starting resource, the property table of docs/doc-en.md; Round1 without fog of war and with
-every base given, Round2 and Finals with fog of war and a builder base and a builder only. `Custom` names these
-values itself (`max_tick_count` and `entity_properties` may be left out), as the official engine reads it.
+The game, as measured on the official replays: an 80 x 80 map, 1000 ticks, `max_pathfind_nodes` 1000, no passive
+income, no starting resource, the property table of docs/doc-en.md. The ladder's game has fog of war, and a player
+starts with a builder base and a builder: `Duel` is that game for two players, `FFA` for four (another number of
+seats is a config the engine does not play). `Options` is the same game with a choice of its own, for any number
+of seats: `fog_of_war` (true unless said), and `melee_base`, `ranged_base`, `turret` (false unless said): a base
+comes with one unit of its kind. The names of 2020 stay: Round1 is no fog of war and every base given, Round2 and
+Finals are the ladder's game (for any number of seats, as the official engine plays them). `Custom` names every
+value itself (`max_tick_count` and `entity_properties` may be left out), as the official engine reads it.
 
 Seats: the starting entities are given for seat 0's corner and turned for the others as the seat's view is turned
 (view.py: seat 1 by 180 degrees, seat 2 by 90, seat 3 by 270), so that every seat sees its own entities where seat
@@ -41,10 +46,25 @@ from .model import (DEFAULT_PROPERTIES, Entity, EntityProperties, EntityType, Mo
                     vec_from_json)
 
 T = EntityType
-ROUND1_ENTITIES = ((T.BUILDER_BASE, Vec2(5, 5)), (T.BUILDER_UNIT, Vec2(4, 4)), (T.MELEE_BASE, Vec2(5, 15)),
-                   (T.MELEE_UNIT, Vec2(4, 14)), (T.RANGED_BASE, Vec2(15, 5)), (T.RANGED_UNIT, Vec2(14, 4)),
-                   (T.TURRET, Vec2(15, 15)))
-ROUND2_ENTITIES = ((T.BUILDER_BASE, Vec2(5, 5)), (T.BUILDER_UNIT, Vec2(4, 4)))
+FLAGS = {"fog_of_war": True, "melee_base": False, "ranged_base": False, "turret": False}   # `Options`, unless said
+
+
+def starting_entities(melee_base: bool = False, ranged_base: bool = False,
+                      turret: bool = False) -> tuple[tuple[EntityType, Vec2], ...]:
+    """What a player starts with, for seat 0's corner, in the order the entities are numbered in: a builder base
+    and a builder, then what is given on top, a base with one unit of its kind."""
+    out = [(T.BUILDER_BASE, Vec2(5, 5)), (T.BUILDER_UNIT, Vec2(4, 4))]
+    if melee_base:
+        out += [(T.MELEE_BASE, Vec2(5, 15)), (T.MELEE_UNIT, Vec2(4, 14))]
+    if ranged_base:
+        out += [(T.RANGED_BASE, Vec2(15, 5)), (T.RANGED_UNIT, Vec2(14, 4))]
+    if turret:
+        out += [(T.TURRET, Vec2(15, 15))]
+    return tuple(out)
+
+
+ROUND1_ENTITIES = starting_entities(True, True, True)
+ROUND2_ENTITIES = starting_entities()
 MARGIN = 2                                  # free cells around the box of a seat's starting entities
 SHARE_MIN, SHARE_MAX = 30, 55               # % of the free cells that hold a resource, drawn per map
 OCTAVES = ((8, 2), (4, 1))                  # (lattice spacing in cells, weight) of the noise
@@ -62,9 +82,12 @@ class Options:
     max_tick_count: int = 1000
     starting_entities: tuple[tuple[EntityType, Vec2], ...] = ROUND1_ENTITIES
     entity_properties: dict[EntityType, EntityProperties] = field(default_factory=lambda: dict(DEFAULT_PROPERTIES))
+    seats: int = 0                          # the players a preset is for (Duel, FFA: engine.load_game); 0: any
 
 
 PRESETS = {
+    "Duel": dict(fog_of_war=True, starting_entities=ROUND2_ENTITIES, seats=2),
+    "FFA": dict(fog_of_war=True, starting_entities=ROUND2_ENTITIES, seats=4),
     "Round1": dict(fog_of_war=False, starting_entities=ROUND1_ENTITIES),
     "Round2": dict(fog_of_war=True, starting_entities=ROUND2_ENTITIES),
     "Finals": dict(fog_of_war=True, starting_entities=ROUND2_ENTITIES),
@@ -73,8 +96,23 @@ PRESETS = {
 
 def preset(name: str) -> Options:
     if name not in PRESETS:
-        raise ValueError(f"unknown variant `{name}`, expected one of {', '.join(PRESETS)}, `Custom`")
+        raise ValueError(f"unknown variant `{name}`, expected one of {', '.join(PRESETS)}, `Options`, `Custom`")
     return Options(**PRESETS[name])
+
+
+def options_from_flags(d: dict) -> Options:
+    """The `Options` of a config: the ladder's game with the choices of FLAGS, each one true or false."""
+    if not isinstance(d, dict):
+        raise ValueError("`Options` is an object, {} for the ladder's game")
+    flags = dict(FLAGS)
+    for key, value in d.items():
+        if key not in FLAGS:
+            raise ValueError(f"unknown option `{key}`, expected one of {', '.join(FLAGS)}")
+        if not isinstance(value, bool):
+            raise ValueError(f"the option `{key}` is true or false")
+        flags[key] = value
+    return Options(fog_of_war=flags["fog_of_war"],
+                   starting_entities=starting_entities(flags["melee_base"], flags["ranged_base"], flags["turret"]))
 
 
 def options_from_json(d: dict) -> Options:

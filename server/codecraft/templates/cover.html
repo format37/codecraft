@@ -42,7 +42,7 @@
 {% if featured %}
 <iframe class="viewer" src="/games/{{ featured.id }}/viewer?autoplay=true&amp;speed=20"
   title="Game #{{ featured.id }}"></iframe>
-<p class="caption">Game <a href="/games/{{ featured.id }}">#{{ featured.id }}</a> · {{ featured.format }} ·
+<p class="caption">Game <a href="/games/{{ featured.id }}">#{{ featured.id }}</a> · {{ game_format(featured) }} ·
   {% for l in labels %}{{ l }}{% if not loop.last %} vs {% endif %}{% endfor %}. Click an entity to see what it is doing; every game has such a replay.</p>
 {% else %}
 <div class="card muted">No finished game yet — the worker will play the first one as soon as a strategy is built.</div>
@@ -64,8 +64,8 @@
   <div class="card">
     <h3>The game</h3>
     <p>An 80×80 map, 1000 ticks. Builders mine resources and construct houses, bases and turrets; bases produce
-      builders, melee and ranged units. Score comes from building and from destroying the enemy. Four players
-      free-for-all (Round 1, no fog; Round 2, fog of war and only builders to start with) or a 1v1 final.</p>
+      builders, melee and ranged units. Score comes from building and from destroying the enemy. Under fog of war,
+      from a builder base and one builder: one against one, or four players, each for itself.</p>
     <p><a href="/rules">Full rules</a> · <a href="/rules#the-arena">the arena</a> ·
       <a href="https://github.com/format37/codecraft#credits-and-licence">credits</a></p>
   </div>

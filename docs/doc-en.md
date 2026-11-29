@@ -22,7 +22,7 @@ The "crashed" strategy can no longer control player's behavior. The strategy is 
 The game of CodeCraft 2020 is a strategy where you will have to control a number of units, gather resources, build your settlement and attack your enemies.
 
 Your goal is to gain more score than your opponents. The game ends either when the max tick count has been reached or when there is only one (or zero) players left.
-When playing 1v1 (Finals), when only one player is left, he gets additional score enough to win the game.
+When playing 1v1, when only one player is left, he gets additional score enough to win the game.
 
 The game is played on a rectangular grid, divided into tiles. All game entities have square shape and are located at some integer coordinates. When calculating distance, we count the number of tiles that need to be traversed to reach destination, going to a neighboring tile at one time (Manhattan distance).
 
@@ -94,18 +94,24 @@ If no entities can be moved, movement phase is finished.
 
 In the end, entities with zero health are removed from the game, and entities with full health become active.
 
-## Round specific rules
+## Game formats
 
-Three game formats are played. The server draws one for every rated game; a custom game is set up in any of them.
+The ladder plays one game: fog of war, and every player starts with a builder base and one builder. The bases for
+the other unit types have to be built, and the enemy found before it can be fought. It is played in two formats, and
+the server draws one for every rated game:
 
-**Round 1**: four players, no fog of war, and a base for each unit type given at the start, so a strategy can gather
-resources and attack right away. Experimenting with buildings here prepares for the other formats.
+**1v1** (`Duel`): one against one, from opposite corners. If only one player is left in the game, they are given
+enough score to win it.
 
-**Round 2**: four players, fog of war, and only builders at the start: the bases for the other unit types have to be
-built, and the enemy found before it can be fought.
+**4 players** (`FFA`): four players, one in each corner, each for itself.
 
-**Finals**: one on one, with fog of war and builders only at the start, as in Round 2. If only one player is left
-in the game, they are given enough score to win it.
+A custom game is either format and may change the start: no fog of war (every player sees the whole map), and a
+melee base, a ranged base (each with one unit of its kind) or a turret given to every player, so that a strategy can
+fight right away. Those starts are for testing; the ladder does not play them.
+
+Until 29 November 2026 the ladder played the three formats of the 2020 championship, and the games of that time
+keep their names: Round 1 (four players, no fog of war, every building given at the start), Round 2 (today's
+4 players) and Finals (today's 1v1).
 
 ## Testing on your machine
 

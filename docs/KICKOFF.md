@@ -69,9 +69,9 @@ Known gaps / small follow-ups:
 
 ## Phase 2 — tournaments (next)
 
-Official formats as scheduled events: Round1/Round2 waves where every strategy plays exactly once
-per wave, Finals round-robin; points 8/4/2/1 and 2/0 (already in `rating.py`); freeze submissions
-during a round; round pages with standings. Tables `tournaments`/`rounds`/`waves`; game kind
+Scheduled events in the ladder's two formats (below, "One game on the ladder"): waves of four-player games where
+every strategy plays exactly once per wave, a 1v1 round-robin; points 8/4/2/1 and 2/0 (already in `rating.py`);
+freeze submissions during a round; round pages with standings. Tables `tournaments`/`rounds`/`waves`; game kind
 `tournament` already exists in the schema.
 
 ### Leagues (Alex's idea, 2026-11-06)
@@ -145,6 +145,36 @@ the bot ladders (a rating per submission, leagues, round robins inside a divisio
   `strategy()`.
 
 Not done: league tournaments (round robins inside a league with the 2020 points), a rating per format.
+
+### One game on the ladder (Alex's decision, 2026-11-30)
+
+Until then the sandbox drew one of the three formats of 2020 for every rated game. In the engine two of them were
+one game (Round2 and Finals: fog of war, a builder base and a builder; they differed in the seats only), and the
+third, Round1 (no fog of war, three bases, a turret and three units given), was another game: no scouting and an
+army from tick 0. One rating averaged the two, and the default test game of the runner and of the agents' `play`
+(Round1) was not what most rated games looked like. An endless ladder has no rounds to name its formats after.
+
+- **Formats**: `Duel` (1v1) and `FFA` (4 players, each for itself), shown as "1v1" and "4 players"; both are the
+  one game. `config.SEATS`, `formats` and `points` in config.yaml (a config that still names the formats of 2020
+  is read: Finals as Duel, Round2 as FFA, Round1's weight is dropped with a warning).
+- **A custom game** is either format with a start of its own: `fog_of_war`, `melee_base`, `ranged_base`, `turret`
+  (`config.GAME_OPTIONS`; a base comes with one unit of its kind, as in Round1), stored in `games.options`
+  (NULL: the ladder's game) and never rated, whoever asks. The form, the agents' `play` and `./cw play` take them.
+- **The engines** know `{"Create": "Duel" | "FFA"}` (held to two and four seats) and `{"Create": {"Options":
+  {...}}}` for any number of seats; the server sends one or the other. The names of 2020 and `Custom` stay for
+  the official runner's configs and the oracle tests. Options with no fog and everything given is Round1, byte for
+  byte. The local runner offers 1v1 (its default), 4 players and custom with the four boxes.
+- **The history**: games keep the format they were played in, and the pages show it ("Round 1", "Finals"). Round2
+  and Finals games count as FFA and Duel wherever games are counted (placement, a build's games per format, the
+  1v1 pairings). Round1 games were taken out of the ladder with `./cw unrate --format Round1`: `rated` = 0, no
+  rating before and after, the strategies' games, wins, points and crashes counted anew from the games that still
+  count, the ratings fitted anew with their history, the league lines drawn anew.
+- **Placement** counts games of the ladder's game only, so a build that had some of its 30 placement games in
+  Round1 played the missing ones at once after the change, and no rating was left unsettled (below
+  `leagues.settled_games`) for days. `settled_games` stayed 30: lowering it would have settled every later build
+  before the end of its placement.
+- The agents' `play` takes the old names as names for their games (Round1 = FFA with Round1's start), since
+  agents remember what they were told; without a format it is Duel against one opponent and FFA against more.
 
 ## Phase 3 — deployment (done 2026-11-05)
 

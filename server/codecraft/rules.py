@@ -9,7 +9,7 @@ import re
 
 import jinja2
 
-from .config import Config
+from .config import FORMAT_NAMES, Config
 from .matchmaking import interval_hours
 from .rating import pair_weight
 
@@ -29,7 +29,6 @@ LANG_FENCE_RE = re.compile(r"^```(\w+) lang=([\w-]+)[ \t]*\n(.*?)^```[ \t]*$\n?"
 
 _env = jinja2.Environment(undefined=jinja2.StrictUndefined, autoescape=False, keep_trailing_newline=True)
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
-_FORMAT_NAMES = {"Round1": "Round 1", "Round2": "Round 2", "Finals": "Finals"}
 
 
 def _num(x) -> str:
@@ -51,7 +50,7 @@ def numbers(cfg: Config) -> dict:
     while interval and (not steps or steps[-1] < cap) and len(steps) < 60:
         steps.append(interval_hours(interval, cap, len(steps)))
     formats = {n: float(wt) for n, wt in cfg["formats"].items() if wt and float(wt) > 0}
-    names = [_FORMAT_NAMES.get(n, n) for n in formats]
+    names = [FORMAT_NAMES.get(n, n) for n in formats]
     if len(set(formats.values())) <= 1:
         formats_text = ", ".join(names[:-1]) + (" or " if len(names) > 1 else "") + names[-1] + \
             (", in equal shares" if len(names) > 1 else "")
@@ -76,7 +75,7 @@ def numbers(cfg: Config) -> dict:
         "interval_steps": ", ".join(_num(x) for x in steps[:-1]) if len(steps) > 1 else "",
         "interval_cap": "a day" if cap == 24 else f"{_num(cap)} hours",
         "leagues": max(1, int(leagues.get("count", 3))), "margin": _num(leagues.get("margin", 40)),
-        "points_r": " / ".join(str(p) for p in points["Round1"]), "points_f": " / ".join(str(p) for p in points["Finals"]),
+        "points_ffa": " / ".join(str(p) for p in points["FFA"]), "points_duel": " / ".join(str(p) for p in points["Duel"]),
         "limits_text": limits_text,
         "settled_games": int(leagues.get("settled_games", 30)),
         "versions_per_day": int(sub.get("per_user_per_day") or 20),

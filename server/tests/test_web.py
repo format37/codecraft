@@ -148,7 +148,7 @@ def test_a_replay_plays_in_the_local_runners_viewer(tmp_path):
     client, auth, db = make(tmp_path)
     seats = [{"slot": 0, "strategy": "bot", "label": "</script><b>bot"}, {"slot": 1, "strategy": "quickstart",
                                                                            "label": "quickstart"}]
-    gid = db.queue_game("Finals", 7, None, seats, kind="sandbox", rated=False)
+    gid = db.queue_game("Duel", 7, None, seats, kind="sandbox", rated=False)
     db.finish_game(gid, "finished", None, 40.0, 7, [{**s, "score": 10} for s in seats], {"initial": 1200},
                    [8, 4, 2, 1], rated=False)
     db.set_game_engine(gid, "codecraft/sim-cpp:0123456789ab")

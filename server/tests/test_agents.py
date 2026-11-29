@@ -18,7 +18,7 @@ from codecraft import agents as A
 from codecraft import monitoring
 from codecraft.auth import Auth, RateLimiter, hash_token
 from codecraft.builder import engine_source, source_version
-from codecraft.config import Config
+from codecraft.config import SEATS, Config
 from codecraft.db import DB
 from codecraft.web import COOKIE, create_app
 from test_replay import make_battle_replay
@@ -74,7 +74,7 @@ class Env:
         return ids
 
     def finished_game(self, seats: list[dict], status="finished") -> int:
-        gid = self.db.queue_game("Finals" if len(seats) == 2 else "Round1", 7, None, seats, kind="sandbox", rated=False)
+        gid = self.db.queue_game("Duel" if len(seats) == 2 else "FFA", 7, None, seats, kind="sandbox", rated=False)
         self.db.finish_game(gid, status, None, 40.0, 7, [{**s, "score": 100 * (len(seats) - s["slot"])} for s in seats],
                             {"initial": 1200}, [8, 4, 2, 1], rated=False)
         return gid
@@ -365,15 +365,15 @@ def test_play_seats_fill_versions_quota_and_seed(env):
     other, other_token = env.user("bob@example.com", "Bob")
     b1, b2 = env.built(other, "bobbot", 2)
     h = bearer(token)
-    r = env.client.post("/api/v1/play", headers=h, json={"opponents": ["bobbot"], "seed": 42}).json()
+    r = env.client.post("/api/v1/play", headers=h, json={"opponents": ["bobbot", "quickstart"], "seed": 42}).json()
     _, seats = env.db.game(r["game_id"])
-    assert [s["strategy"] for s in seats] == ["bot", "bobbot", "quickstart", "quickstart"]
-    assert r["rated"] is False and env.db.game(r["game_id"])[0]["seed"] == "42"
-    r = env.client.post("/api/v1/play", headers=h,
-                        json={"format": "Finals", "mine": f"bot@{v1}", "opponents": [f"bot@{v2}"]}).json()
+    assert [s["strategy"] for s in seats] == ["bot", "bobbot", "quickstart", "quickstart"]     # two opponents: FFA
+    assert r["rated"] is False and r["format"] == "FFA" and env.db.game(r["game_id"])[0]["seed"] == "42"
+    r = env.client.post("/api/v1/play", headers=h, json={"mine": f"bot@{v1}", "opponents": [f"bot@{v2}"]}).json()
     _, seats = env.db.game(r["game_id"])
+    assert r["format"] == "Duel"                                                               # one opponent: Duel
     assert [(s["label"], s["version_id"]) for s in seats] == [("bot-v1", v1), ("bot", None)]  # @active = the name
-    r = env.client.post("/api/v1/play", headers=h, json={"format": "Round2", "opponents": [], "fill": "empty"}).json()
+    r = env.client.post("/api/v1/play", headers=h, json={"format": "FFA", "opponents": [], "fill": "empty"}).json()
     assert [s["label"] for s in r["seats"]] == ["bot", "empty", "empty", "empty"]
     r = env.client.post("/api/v1/play", headers=h, json={"opponents": ["quickstart"]})
     assert r.status_code == 400 and "games waiting" in r.json()["error"] and "#1" in r.json()["error"]
@@ -394,10 +394,10 @@ def test_play_seats_fill_versions_quota_and_seed(env):
     r = env.client.post("/api/v1/play", headers=oh, json={"opponents": [], "seed": 11249517513654704000})
     assert r.status_code == 400 and "as a string" in r.json()["error"]
     assert len(env.db.games(limit=100)) == n
-    r = env.client.post("/api/v1/play", headers=oh, json={"format": "Finals", "opponents": ["bot", "quickstart"]})
-    assert r.status_code == 400 and r.json()["error"] == "Finals has 2 seats: yours and at most 1 opponent"
-    r = env.client.post("/api/v1/play", headers=oh, json={"format": "Round1", "opponents": ["bot"] * 4})
-    assert r.status_code == 400 and r.json()["error"].endswith("at most 3 opponents")
+    r = env.client.post("/api/v1/play", headers=oh, json={"format": "Duel", "opponents": ["bot", "quickstart"]})
+    assert r.status_code == 400 and r.json()["error"] == "Duel has 2 seats: yours and at most 1 opponent"
+    r = env.client.post("/api/v1/play", headers=oh, json={"opponents": ["bot"] * 4})
+    assert r.status_code == 400 and r.json()["error"] == "FFA has 4 seats: yours and at most 3 opponents"
     r = env.client.post("/api/v1/play", headers=oh, json={"opponents": [], "fill": "bogus"})
     assert r.status_code == 400 and r.json()["error"] == "fill is \"quickstart\" or \"empty\", not 'bogus'"
     env.client.post("/api/v1/set_strategy", headers=oh, json={"name": "bobbot", "enabled": False})
@@ -414,15 +414,69 @@ def test_play_seats_fill_versions_quota_and_seed(env):
     assert r.status_code == 400 and env.db.strategy("bot")["enabled"] == 1
 
 
+def test_play_with_a_start_of_its_own_and_the_names_of_2020(env):
+    """A custom game may change the start (never rated); the formats of 2020 are still names for their games."""
+    user, token = env.user()
+    env.built(user, "bot", 1)
+    env.cfg["submissions"]["custom_games_queued"] = 50
+    h = bearer(token)
+    ladder = {"fog_of_war": True, "melee_base": False, "ranged_base": False, "turret": False}
+    round1 = {"fog_of_war": False, "melee_base": True, "ranged_base": True, "turret": True}
+
+    def play(**body):
+        return env.client.post("/api/v1/play", headers=h, json={"opponents": ["quickstart"], **body})
+
+    r = play().json()
+    assert (r["format"], r["options"]) == ("Duel", ladder) and env.db.game(r["game_id"])[0]["options"] is None
+    r = play(fog_of_war=False, turret=True).json()
+    own = {**ladder, "fog_of_war": False, "turret": True}
+    row = env.db.game(r["game_id"])[0]
+    assert (r["format"], r["options"]) == ("Duel", own) and json.loads(row["options"]) == own and not row["rated"]
+    shown = env.client.get(f"/api/v1/game?game_id={r['game_id']}", headers=h).json()
+    assert shown["options"] == own and shown["format"] == "Duel"
+    listed = env.client.get("/api/v1/games", headers=h).json()["games"]
+    assert [g["options"] for g in listed] == [own, ladder]
+    page = env.client.get(f"/games/{r['game_id']}").text
+    assert "1v1 · no fog of war, turret" in page
+    for name, fmt, options in (("Finals", "Duel", ladder), ("Round2", "FFA", ladder), ("Round1", "FFA", round1)):
+        r = play(format=name).json()
+        assert (r["format"], r["options"]) == (fmt, options), name
+        assert len(r["seats"]) == SEATS[fmt] and env.db.game(r["game_id"])[0]["format"] == fmt
+    r = play(format="Round1", turret=True)
+    assert r.status_code == 400 and "Round1 is a format of 2020" in r.json()["error"]
+    r = play(format="Round9")
+    assert r.status_code == 400 and "unknown format 'Round9'" in r.json()["error"] and "Duel, FFA" in r.json()["error"]
+    r = play(turret="yes please")
+    assert r.status_code == 400 and "turret" in r.json()["error"]
+    who = env.client.get("/api/v1/whoami", headers=h).json()
+    assert set(who["server"]["formats"]) == {"Duel", "FFA"} and "turret" in who["server"]["game_options"]
+    assert who["pending"]["games"][0]["options"] == ladder
+
+
 def test_the_custom_game_form_uses_the_same_rules(env):
     user, _ = env.user()
     env.built(user, "bot", 1)
+    env.cfg["submissions"]["custom_games_queued"] = 50
     sid = "s" * 40
     env.db.create_session(hash_token(sid), user["id"], 1, None, None)
     env.client.cookies.set(COOKIE, sid)
-    form = {"format": "Finals", "seat0": "bot", "seat1": "quickstart", "seed": ""}
-    r = env.client.post("/games/new", data=form)
-    assert r.status_code == 303 and r.headers["location"].startswith("/games/")
+    page = env.client.get("/games/new").text
+    assert '<option value="Duel">1v1</option>' in page and '<option value="FFA">4 players</option>' in page
+    assert 'name="fog_of_war" checked' in page and 'name="turret">' in page and "Round" not in page
+    form = {"format": "Duel", "seat0": "bot", "seat1": "quickstart", "seed": ""}
+
+    def queued(r):
+        assert r.status_code == 303 and r.headers["location"].startswith("/games/"), r.headers["location"]
+        return env.db.game(int(r.headers["location"].split("/")[2].split("?")[0]))[0]
+
+    assert queued(env.client.post("/games/new", data=form))["options"] is None
+    # the form as it stands: fog of war ticked, nothing given: the ladder's game
+    assert queued(env.client.post("/games/new", data={**form, "start": "1", "fog_of_war": "on"}))["options"] is None
+    row = queued(env.client.post("/games/new", data={**form, "start": "1", "melee_base": "on", "turret": "on"}))
+    assert json.loads(row["options"]) == {"fog_of_war": False, "melee_base": True, "ranged_base": False, "turret": True}
+    assert row["format"] == "Duel" and not row["rated"]
+    r = env.client.post("/games/new", data={**form, "format": "Finals"})
+    assert "bad%20format" in r.headers["location"]
     r = env.client.post("/games/new", data={**form, "seat1": "ghost"})
     assert "not%20available" in r.headers["location"]
     r = env.client.post("/games/new", data={**form, "seat0": "quickstart"})
@@ -510,8 +564,8 @@ def test_mcp_initialize_list_call_and_tool_errors(env):
     assert not r.get("isError") and '"name":"Alice"' in r["content"][0]["text"]
     r = rpc(env, token, "tools/call", {"name": "game", "arguments": {"game_id": 999}}, id_=4).json()["result"]
     assert r["isError"] and "no game #999" in r["content"][0]["text"]
-    r = rpc(env, token, "tools/call", {"name": "rules", "arguments": {"section": "Round specific"}}, id_=5).json()
-    assert r["result"]["content"][0]["text"].startswith("## Round specific rules")
+    r = rpc(env, token, "tools/call", {"name": "rules", "arguments": {"section": "Game formats"}}, id_=5).json()
+    assert r["result"]["content"][0]["text"].startswith("## Game formats")
     res = rpc(env, token, "resources/list", id_=6).json()["result"]["resources"]
     assert {x["uri"] for x in res} == {"codecraft://rules", "codecraft://replay-format"}
     r = rpc(env, token, "resources/read", {"uri": "codecraft://replay-format"}, id_=7).json()
@@ -533,8 +587,9 @@ def test_tools_with_a_name_argument_work_over_mcp(env):
     assert not r.get("isError") and env.db.strategy("bot")["title"] == "Bot"
     r = call("submit_strategy", {"name": "bot", "language": "python", "git_url": "https://github.com/x/y"}, 3)
     assert not r.get("isError") and '"number":2' in r["content"][0]["text"]
-    r = call("play", {"opponents": ["quickstart"], "format": "Finals"}, 4)
+    r = call("play", {"opponents": ["quickstart"], "format": "Duel", "ranged_base": True}, 4)
     assert not r.get("isError") and '"game_id":' in r["content"][0]["text"]
+    assert '"ranged_base":true' in r["content"][0]["text"]
 
 
 def test_play_takes_the_seed_as_a_string_over_mcp(env):
@@ -547,7 +602,7 @@ def test_play_takes_the_seed_as_a_string_over_mcp(env):
     assert "integer" not in json.dumps(seed_schema) and "string" in json.dumps(seed_schema)
 
     def play(seed, id_):
-        args = {"opponents": [], "format": "Finals", "seed": seed}
+        args = {"opponents": [], "format": "Duel", "seed": seed}
         return rpc(env, token, "tools/call", {"name": "play", "arguments": args}, id_=id_).json()["result"]
 
     r = play(11249517513654704000, 2)
@@ -564,7 +619,7 @@ def test_strategy_lists_a_game_once_when_it_held_several_seats(env):
     user, token = env.user()
     v1, v2 = env.built(user, "bot", 2)
     h = {"Authorization": f"Bearer {token}"}
-    r = env.client.post("/api/v1/play", headers=h, json={"opponents": [f"bot@{v1}", "bot"], "format": "Round2"})
+    r = env.client.post("/api/v1/play", headers=h, json={"opponents": [f"bot@{v1}", "bot"], "format": "FFA"})
     assert r.status_code == 200, r.text
     games = env.client.get("/api/v1/strategy?name=bot", headers=h).json()["games"]
     assert [g["id"] for g in games] == [r.json()["game_id"]]

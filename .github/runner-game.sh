@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The game every runner binary plays before a release (.github/workflows/runner.yml), from the repository's root:
-# Round 2 (fog of war), seed 1; seat 1 is the starter's python/ folder over TCP (clients/Python with
+# the ladder's game of four players (FFA: fog of war), seed 1; seat 1 is the starter's python/ folder over TCP (clients/Python with
 # sim/tests/starter/my_strategy.py), the other three the engine's built-in bot. It is played twice, in batch mode as
 # the server plays and in the viewer (GUI mode: the debug interface on, the page served, the Host check asked), and
 # both must give the same replay and results. The release then compares them across every binary. Ports 31100 (the
@@ -18,7 +18,7 @@ cp -R "$root/clients/Python/." "$out/client/"
 cp "$root/sim/tests/starter/my_strategy.py" "$out/client/my_strategy.py"
 cd "$out"
 cat > config.json <<'EOF'
-{"seed": 1, "game": {"Create": "Round2"},
+{"seed": 1, "game": {"Create": "FFA"},
  "players": [{"Tcp": {"host": "127.0.0.1", "port": 31101, "accept_timeout": 120, "timeout": null, "token": null}},
              "QuickStart", "QuickStart", "QuickStart"]}
 EOF

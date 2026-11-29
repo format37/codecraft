@@ -1,6 +1,7 @@
 """The game runner's isolation (security review, findings 4, 5 and 7) without Docker: the seat networks, the
 engine's per-seat listen addresses, the containers' settings and the public copy of the engine config."""
 import ipaddress
+import json
 from unittest.mock import MagicMock
 
 import docker
@@ -40,7 +41,8 @@ def test_the_engine_listens_for_a_seat_on_that_seats_network_only(tmp_path):
     gr, _ = runner(tmp_path)
     quick = Seat(slot=1, spec=PlayerSpec(Strategy(name="quickstart", builtin="QuickStart")))
     empty = Seat(slot=2, spec=PlayerSpec(None))
-    config = gr._engine_config("Round1", [tcp_seat(0, "10.200.208.2"), quick, empty, tcp_seat(3, "10.200.211.2")], 7)
+    config = gr._engine_config("FFA", [tcp_seat(0, "10.200.208.2"), quick, empty, tcp_seat(3, "10.200.211.2")], 7)
+    assert config["game"] == {"Create": "FFA"} and config["seed"] == 7
     tcp = [p["Tcp"] for p in config["players"] if isinstance(p, dict) and "Tcp" in p]
     assert [(t["host"], t["port"], t["token"]) for t in tcp] == [("10.200.208.2", 31001, "tok0"),
                                                                   ("10.200.211.2", 31004, "tok3")]
@@ -94,9 +96,54 @@ def test_a_game_is_played_on_the_current_engine_and_names_it(tmp_path):
     engine.current.return_value = "codecraft/sim-cpp:7390f3fc2f58"
     client = MagicMock()
     quick = PlayerSpec(Strategy(name="quickstart", builtin="QuickStart"))
-    outcome = GameRunner(cfg, client, db, engine).run("Finals", [quick, quick], seed=7, kind="custom", rated=False)
+    outcome = GameRunner(cfg, client, db, engine).run("Duel", [quick, quick], seed=7, kind="custom", rated=False)
     assert client.containers.create.call_args.args == ("codecraft/sim-cpp:7390f3fc2f58",)
     assert db.game(outcome.game_id)[0]["engine"] == "codecraft/sim-cpp:7390f3fc2f58"
+
+
+def test_a_start_of_its_own_goes_to_the_engine_as_options_and_is_not_rated(tmp_path):
+    cfg = Config(Config.load(tmp_path).data, tmp_path)
+    cfg.ensure_dirs()
+    db = DB(tmp_path / "t.db")
+    engine = MagicMock()
+    engine.current.return_value = "codecraft/sim-cpp:7390f3fc2f58"
+    quick = PlayerSpec(Strategy(name="quickstart", builtin="QuickStart"))
+    gr = GameRunner(cfg, MagicMock(), db, engine)
+    own = {"fog_of_war": False, "melee_base": True, "ranged_base": False, "turret": False}
+    outcome = gr.run("FFA", [quick] * 4, seed=7, options={"fog_of_war": False, "melee_base": True})
+    game = db.game(outcome.game_id)[0]
+    assert json.loads(game["options"]) == own and game["rated"] == 0 and game["format"] == "FFA"
+    sent = json.loads((outcome.dir / "config.json").read_text())
+    assert sent["game"] == {"Create": {"Options": own}} and len(sent["players"]) == 4
+    assert json.loads((outcome.dir / "meta.json").read_text())["options"] == own
+    outcome = gr.run("Duel", [quick, quick], seed=7, options={"fog_of_war": True})       # the ladder's game
+    assert json.loads((outcome.dir / "config.json").read_text())["game"] == {"Create": "Duel"}
+    assert db.game(outcome.game_id)[0]["options"] is None and db.game(outcome.game_id)[0]["rated"] == 1
+    for fmt, players in (("Finals", [quick, quick]), ("Duel", [quick] * 4)):
+        with pytest.raises(ValueError):
+            gr.run(fmt, players)
+
+
+def test_a_game_queued_under_a_name_of_2020_is_played_as_what_it_said(tmp_path):
+    from codecraft.worker import Worker
+    cfg = Config(Config.load(tmp_path).data, tmp_path)
+    db = DB(tmp_path / "t.db")
+    w = object.__new__(Worker)
+    w.cfg, w.db, w.gpu, w.sandbox, w.name, w.playing = cfg, db, False, True, "node", set()
+    import threading
+    w.lock = threading.Lock()
+    w.runner = MagicMock()
+    w.specs_for_game = lambda game_id: ["specs"]
+    w.ensure_images = lambda specs: None
+    round1 = db.queue_game("Round1", 5, None, [{"slot": 0, "strategy": None}])
+    own = db.queue_game("Duel", None, None, [{"slot": 0, "strategy": None}], options={"turret": True})
+    plain = db.queue_game("FFA", None, None, [{"slot": 0, "strategy": None}])
+    for _ in range(3):
+        assert w._play_queued()
+    calls = {c.kwargs["game_id"]: (c.args[0], c.kwargs["options"]) for c in w.runner.run.call_args_list}
+    assert calls[round1] == ("FFA", {"fog_of_war": False, "melee_base": True, "ranged_base": True, "turret": True})
+    assert calls[own] == ("Duel", {"fog_of_war": True, "melee_base": False, "ranged_base": False, "turret": True})
+    assert calls[plain] == ("FFA", None)
 
 
 def test_a_player_is_read_only_on_its_seat_network_with_a_bounded_log(tmp_path):

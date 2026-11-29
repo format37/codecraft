@@ -88,13 +88,24 @@ def joined(m) -> bool:
     return all(any((u.x + dx, u.y + dy) in seen for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))) for u in units)
 
 
-@pytest.mark.parametrize("fmt", ["Round1", "Round2", "Finals"])
-def test_our_maps(fmt):
-    seats = 2 if fmt == "Finals" else 4
-    box = mapgen.seat0_box(mapgen.preset(fmt))
+FLAGS = [dict(zip(("melee_base", "ranged_base", "turret"), bits))
+         for bits in ((a, b, c) for a in (False, True) for b in (False, True) for c in (False, True))]
+
+
+def game_options(game) -> tuple[mapgen.Options, int]:
+    """A preset by its name, or the flags of an `Options` game (four seats): (options, seats)."""
+    if isinstance(game, dict):
+        return mapgen.options_from_flags(game), 4
+    return mapgen.preset(game), 2 if game in ("Finals", "Duel") else 4
+
+
+@pytest.mark.parametrize("game", ["Round1", "Round2", "Finals", "Duel", "FFA"] + FLAGS[1:-1], ids=str)
+def test_our_maps(game):
+    options, seats = game_options(game)
+    box = mapgen.seat0_box(options)
     shares, maps = [], set()
     for seed in range(1, 31):
-        m = mapgen.create(mapgen.preset(fmt), seats, random.Random(seed))
+        m = mapgen.create(options, seats, random.Random(seed))
         cells = resources(m)
         n = m.map_size
         assert all((n - 1 - x, y) in cells and (x, n - 1 - y) in cells and (y, x) in cells for x, y in cells), \
@@ -124,6 +135,41 @@ def test_same_seed_same_map_whatever_the_seats():
     assert resources(finals) == resources(a), "the map does not depend on the number of seats"
 
 
+def model_key(m) -> tuple:
+    return (placed(m), resources(m), m.fog_of_war, m.map_size, m.max_tick_count, m.max_pathfind_nodes, m.next_id,
+            sorted(map(str, map(vars, m.players.values()))))
+
+
+def test_the_ladder_presets_and_the_options():
+    """Duel and FFA are the game of Finals and Round2, the game of `Options` with nothing said; `Options` with no fog
+    and everything given is Round1, entity for entity; each choice gives what it names, a base with its unit."""
+    def start(options, seats, seed=5):
+        return model_key(mapgen.create(options, seats, random.Random(seed)))
+
+    assert start(mapgen.preset("Duel"), 2) == start(mapgen.preset("Finals"), 2)
+    assert start(mapgen.preset("FFA"), 4) == start(mapgen.preset("Round2"), 4)
+    assert (mapgen.preset("Duel").seats, mapgen.preset("FFA").seats, mapgen.preset("Round2").seats) == (2, 4, 0)
+    for seats in (1, 2, 3, 4):
+        assert start(mapgen.options_from_flags({}), seats) == start(mapgen.preset("Round2"), seats)
+        assert start(mapgen.options_from_flags({"fog_of_war": False, "melee_base": True, "ranged_base": True,
+                                                "turret": True}), seats) == start(mapgen.preset("Round1"), seats)
+    assert mapgen.options_from_flags({}).fog_of_war and not mapgen.options_from_flags({"fog_of_war": False}).fog_of_war
+    assert mapgen.options_from_flags({}).seats == 0
+    kinds = {"melee_base": [T.MELEE_BASE, T.MELEE_UNIT], "ranged_base": [T.RANGED_BASE, T.RANGED_UNIT],
+             "turret": [T.TURRET]}
+    round1 = dict(mapgen.ROUND1_ENTITIES)
+    for flags in FLAGS:
+        ents = mapgen.options_from_flags(flags).starting_entities
+        want = [T.BUILDER_BASE, T.BUILDER_UNIT] + [t for key, types in kinds.items() if flags[key] for t in types]
+        assert [t for t, _ in ents] == want, flags
+        assert all(round1[t] == pos for t, pos in ents), "where Round1 puts them"
+    for bad in ({"fog": True}, {"turret": 1}, {"melee_base": "yes"}, [], None):
+        with pytest.raises(ValueError):
+            mapgen.options_from_flags(bad)
+    with pytest.raises(ValueError, match="Duel, FFA"):
+        mapgen.preset("Round9")
+
+
 def test_place():
     """Seat 0's square turned for each seat, as the official Round1 places them; the inverse of the seat's view."""
     for seat, want in enumerate([(5, 15), (70, 60), (60, 5), (15, 70)]):     # the MeleeBase
@@ -132,13 +178,13 @@ def test_place():
     assert mapgen.place(Vec2(15, 15), 2, 80, 1) == (63, 63)            # the Turret of seat 1
 
 
-@pytest.mark.parametrize("fmt", ["Round1", "Round2", "Finals"])
-def test_every_seat_sees_the_same_start(fmt):
+@pytest.mark.parametrize("game", ["Round1", "Round2", "Finals", "Duel", "FFA"] + FLAGS[1:-1], ids=str)
+def test_every_seat_sees_the_same_start(game):
     """In its own frame every seat is sent the same first view, up to the ids: its entities, the resources, and the
     other players' (the one across the diagonal and those beside it), fog of war or not."""
     from codecraft_sim.view import player_view
-    seats = 2 if fmt == "Finals" else 4
-    m = mapgen.create(mapgen.preset(fmt), seats, random.Random(7))
+    options, seats = game_options(game)
+    m = mapgen.create(options, seats, random.Random(7))
     across = {0: 1, 1: 0, 2: 3, 3: 2}
     seat_of = {p.id: p.index for p in m.players.values()}
     views = []

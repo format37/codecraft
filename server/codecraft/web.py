@@ -27,7 +27,7 @@ from . import preview as P
 from . import replay as R
 from . import rules as RU
 from .auth import Auth, AuthError
-from .config import SEATS, Config
+from .config import FORMAT_NAMES, GAME_OPTIONS, OPTION_NAMES, SEATS, Config, format_label
 from .db import DB
 from .submissions import SubmissionError, submit
 
@@ -149,8 +149,12 @@ def create_app(cfg: Config, db: DB, auth: Auth | None = None) -> FastAPI:
             except Exception:  # noqa: BLE001
                 client = None
         cfg.resolve_gpu(client)
+    def game_format(row) -> str:
+        """A game row's format as the pages show it: "1v1", "4 players · no fog of war, turret", "Round 1"."""
+        return format_label(row["format"], row["options"] if "options" in row.keys() else None)
+
     templates.env.globals.update(title=title, SEATS=SEATS, cfg=cfg.data, registration=auth.registration,
-                                 gpu_ok=cfg.gpu_ok, server_status=lambda: H.status(cfg, db))
+                                 gpu_ok=cfg.gpu_ok, server_status=lambda: H.status(cfg, db), game_format=game_format)
     if H.enabled(cfg):
         app.include_router(H.router(cfg, db))      # the executors' API (hub.py)
     decoding = threading.BoundedSemaphore(2)      # a replay decodes in ~300 MB: not too many at once
@@ -192,13 +196,13 @@ def create_app(cfg: Config, db: DB, auth: Auth | None = None) -> FastAPI:
         return [p["label"] or p["strategy"] or "empty" for p in players]
 
     def game_og(request: Request, row, players, has_replay: bool) -> dict:
-        parts = [row["format"]]
+        parts = [game_format(row)]
         if row["status"] == "finished":
             parts += [f"{(p['label'] or p['strategy'] or 'empty')} {p['score'] or 0} (#{p['place']})"
                       for p in sorted(players, key=lambda p: (p["place"] or 99, p["slot"]))]
         else:
             parts += [row["status"], " vs ".join(player_labels(players))]
-        return dict(title=f"Game #{row['id']} · {row['format']}", description=" · ".join(parts),
+        return dict(title=f"Game #{row['id']} · {game_format(row)}", description=" · ".join(parts),
                     url=absolute(request, f"/games/{row['id']}"),
                     image=absolute(request, f"/games/{row['id']}/preview.png") if has_replay else None)
 
@@ -387,7 +391,8 @@ def create_app(cfg: Config, db: DB, auth: Auth | None = None) -> FastAPI:
     @app.get("/games/new", response_class=HTMLResponse)
     def new_game_form(request: Request):
         user = need_user(request)
-        return render(request, "new_game.html", options=A.seat_options(cfg, db, user), formats=sorted(SEATS),
+        return render(request, "new_game.html", options=A.seat_options(cfg, db, user), formats=list(SEATS),
+                      format_names=FORMAT_NAMES, game_options=GAME_OPTIONS, option_names=OPTION_NAMES,
                       max_gpu=int(cfg.get("gpu", "max_per_game", default=1) or 0) if cfg.gpu_ok else 0)
 
     @app.post("/games/new")
@@ -395,12 +400,15 @@ def create_app(cfg: Config, db: DB, auth: Auth | None = None) -> FastAPI:
         """The form's rules live in agents.queue_custom_game, shared with the agents' `play`."""
         user = need_user(request)
         form = await request.form()
-        fmt = str(form.get("format") or "Round1")
+        fmt = str(form.get("format") or "Duel")
         if fmt not in SEATS:
             return back("/games/new", err="bad format")
         seats = [str(form.get(f"seat{slot}") or "empty") for slot in range(SEATS[fmt])]
+        # a box that is not ticked is not sent: the form says with `start` that it has the boxes at all
+        options = {key: form.get(key) is not None for key in GAME_OPTIONS} if form.get("start") else None
         try:
-            game_id = A.queue_custom_game(cfg, db, user, fmt, seats, str(form.get("seed") or "").strip() or None)
+            game_id = A.queue_custom_game(cfg, db, user, fmt, seats, str(form.get("seed") or "").strip() or None,
+                                          options)
         except A.AgentError as exc:
             return back("/games/new", err=str(exc))
         return back(f"/games/{game_id}", msg="queued; the worker will play it shortly")
@@ -426,7 +434,7 @@ def create_app(cfg: Config, db: DB, auth: Auth | None = None) -> FastAPI:
             raise HTTPException(404, "no such game")
         gdir = game_dir(game_id)
         try:
-            path = P.ensure(gdir, player_labels(players), game_id, row["format"],
+            path = P.ensure(gdir, player_labels(players), game_id, game_format(row),
                             footer=P.site_host(cfg["auth"].get("base_url")), tick=tick)
         except FileNotFoundError:
             raise HTTPException(404, "no replay for this game")

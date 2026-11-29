@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -163,10 +164,41 @@ def test_null_seed_is_drawn_and_written(tmp_path):
     assert isinstance(seed, int) and 0 <= seed < 1 << 64
 
 
-@pytest.mark.skipif(not SLOW, reason="SIM_SLOW=1: three games of 1000 ticks (~45 s)")
+def test_the_ladder_presets_and_the_options(tmp_path):
+    """`Duel` and `FFA` are the ladder's game for two and for four seats and nothing else; `Options` is that game
+    with its own choices for any number of seats; a config the engine does not play ends it with 101 and the reason."""
+    from codecraft_sim import engine
+
+    def start(game, seats):
+        m = engine.load_game({"game": {"Create": game}}, seats, random.Random(4))
+        return (m.fog_of_war, len(m.players), sorted((e.id, e.player_id, e.entity_type, tuple(e.position))
+                                                     for e in m.entities.values()))
+
+    everything = {"Options": {"fog_of_war": False, "melee_base": True, "ranged_base": True, "turret": True}}
+    for game, seats, same, fog, entities in (
+            ("Duel", 2, "Finals", True, 2), ("FFA", 4, "Round2", True, 2), ({"Options": {}}, 3, "Round2", True, 2),
+            (everything, 4, "Round1", False, 7), ({"Options": {"fog_of_war": False, "turret": True}}, 2, None, False, 3)):
+        got = start(game, seats)
+        assert got[:2] == (fog, seats)
+        assert sum(e[1] is not None for e in got[2]) == entities * seats
+        assert same is None or got == start(same, seats), f"{game} is {same}"
+    for k, (game, seats, why) in enumerate((
+            ("Duel", 4, "Duel is a game of 2 players, this config seats 4"),
+            ("FFA", 2, "FFA is a game of 4 players, this config seats 2"),
+            ({"Options": {"fog": True}}, 2, "unknown option `fog`"),
+            ({"Options": {"turret": 1}}, 2, "the option `turret` is true or false"),
+            ("Round9", 2, "unknown variant `Round9`, expected one of Duel, FFA, Round1, Round2, Finals"))):
+        config = tmp_path / f"bad{k}.json"
+        config.write_text(json.dumps({"seed": 4, "game": {"Create": game}, "players": ["Empty"] * seats}))
+        r = sim("--config", str(config), "--batch-mode", "--save-replay", str(tmp_path / f"bad{k}.dat"))
+        assert r.returncode == 101 and f"Could not load config: {why}" in r.stderr, r.stderr
+
+
+@pytest.mark.skipif(not SLOW, reason="SIM_SLOW=1: five games of 1000 ticks (~75 s)")
 def test_presets_play(tmp_path):
     """Each preset plays its 1000 ticks with its seats and fog of war (Empty seats: nothing moves)."""
-    for game, seats, fog in (("Round1", 4, False), ("Round2", 4, True), ("Finals", 2, True)):
+    for game, seats, fog in (("Duel", 2, True), ("FFA", 4, True), ("Round1", 4, False), ("Round2", 4, True),
+                             ("Finals", 2, True)):
         config = tmp_path / f"{game}.json"
         config.write_text(json.dumps({"seed": 3, "game": {"Create": game}, "players": ["Empty"] * seats}))
         out = tmp_path / f"{game}.dat"

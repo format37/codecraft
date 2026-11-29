@@ -58,7 +58,7 @@ def custom_game(db, strategy="a", gpu_version=False):
     vid = None
     if gpu_version:
         vid = db.create_version("g", None, "git", "https://github.com/x/y", None, "python", True, False, None, None)
-    return db.queue_game("Finals", 7, None, [{"slot": 0, "strategy": strategy, "image": f"codecraft/strategy-{strategy}:1",
+    return db.queue_game("Duel", 7, None, [{"slot": 0, "strategy": strategy, "image": f"codecraft/strategy-{strategy}:1",
                                                "version_id": vid},
                                               {"slot": 1, "strategy": "quickstart"}], kind="custom")
 
@@ -148,6 +148,26 @@ def test_a_hub_that_does_not_know_timing_json_still_gets_the_game(tmp_path, monk
     assert sorted(p.name for p in (cfg.games_dir / f"{gid:06d}").iterdir()) == ["engine.log", "replay.dat.xz"]
 
 
+def test_the_hub_counts_the_points_and_keeps_a_custom_start_unrated(tmp_path):
+    """The hub's own table of points, whatever the executor says; a game of 2020's names has those of its seats;
+    a game with a start of its own is rated by nobody, an executor's word included."""
+    cfg, db, client = make(tmp_path)
+    hub, rdb = executor(cfg, client)
+    cfg.data["points"]["Duel"] = [5, 1]
+    for fmt in ("Duel", "Finals"):
+        gid = db.queue_game(fmt, 7, None, [{"slot": 0, "strategy": "a"}, {"slot": 1, "strategy": "quickstart"}])
+        assert rdb.claim_game(gid)
+        rows = rdb.finish_game(gid, "finished", None, 1.0, 7, seats(), {}, [99, 98], rated=False)
+        assert [r["points"] for r in rows] == [5, 1], fmt
+    gid = rdb.create_game("Duel", 7, "sandbox", rated=True, options={"turret": True})
+    game = db.game(gid)[0]
+    assert game["rated"] == 0 and json.loads(game["options"])["turret"] is True and game["executor"] == "node"
+    rows = rdb.finish_game(gid, "finished", None, 1.0, 7, seats(), {}, [2, 0], rated=True)
+    assert rows[0]["rating_after"] is None and db.strategy("a")["games"] == 0
+    queued = db.queue_game("FFA", None, None, [{"slot": 0, "strategy": "a"}], options={"fog_of_war": False})
+    assert json.loads(rdb.next_queued_game(gpu=False)["options"])["fog_of_war"] is False and queued
+
+
 def test_a_result_from_an_executor_that_lost_the_game_is_refused(tmp_path):
     cfg, db, client = make(tmp_path)
     hub, rdb = executor(cfg, client)
@@ -175,7 +195,7 @@ def test_a_restart_gives_back_only_that_machines_work(tmp_path):
     _, box = executor(cfg, client, "gpu-box")
     g1, g2 = custom_game(db), custom_game(db)
     assert node.claim_game(g1) and box.claim_game(g2)
-    sandbox = node.create_game("Finals", 1, "sandbox")                     # made up on the spot: no seats stored
+    sandbox = node.create_game("Duel", 1, "sandbox")                     # made up on the spot: no seats stored
     v = db.create_version("a", None, "git", "https://github.com/x/y", None, "python", False, False, None, None)
     assert box.start_version(v) and not node.start_version(v)              # taken once
     assert node.abort_stale_running() == 2 and node.abort_stale_builds() == 0

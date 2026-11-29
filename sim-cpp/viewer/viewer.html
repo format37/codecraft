@@ -258,13 +258,22 @@ after a game: stop your strategy (or your debugger), run it again, and the game 
     <div class="muted small">Seats on TCP wait for your strategy: run it, it connects to 127.0.0.1 and the port.</div>
     <div class="row"><span>Game</span>
       <select id="cfgGame">
-        <option value="Round1">Round 1 (no fog, bases given)</option>
-        <option value="Round2">Round 2 (fog, a builder base)</option>
-        <option value="Finals">Finals (fog, a builder base)</option>
+        <option value="Duel">1v1 (fog, a builder base)</option>
+        <option value="FFA">4 players (fog, a builder base)</option>
+        <option value="Options">custom</option>
         <option value="LoadFrom">from a state file</option>
-        <option value="Custom" hidden>custom (from the config below)</option>
+        <option value="Custom" hidden>as in the config below</option>
       </select>
       <input id="cfgState" placeholder="/path/to/state.json" size="28" hidden>
+    </div>
+    <div class="row" id="cfgOptions" hidden><span>Start</span>
+      <label class="chk" title="a player sees what its own entities see"><input type="checkbox" id="cfgFog" checked>
+        fog of war</label>
+      <label class="chk" title="given at the start, with one melee unit"><input type="checkbox" id="cfgMelee">
+        melee base</label>
+      <label class="chk" title="given at the start, with one ranged unit"><input type="checkbox" id="cfgRanged">
+        ranged base</label>
+      <label class="chk" title="given at the start"><input type="checkbox" id="cfgTurret"> turret</label>
     </div>
     <div class="row"><span>Seed</span><input id="cfgSeed" placeholder="random" size="24">
       <a href="#" id="cfgLastSeed" class="small" hidden></a></div>
@@ -274,7 +283,7 @@ after a game: stop your strategy (or your debugger), run it again, and the game 
     <div id="cfgError" class="error" hidden></div>
     <div class="row"><button id="cfgStart">Start</button></div>
     <details>
-      <summary class="small muted">config JSON (the official runner's format; paste one to use it as is)</summary>
+      <summary class="small muted">config JSON (the runner's config file; paste one to use it as is)</summary>
       <textarea id="cfgJson" spellcheck="false"></textarea>
       <div class="row"><button id="cfgStartJson">Start with this JSON</button></div>
     </details>
@@ -1392,22 +1401,52 @@ after a game: stop your strategy (or your debugger), run it again, and the game 
     banner(null);
     $("logs").innerHTML = ""; $("top").innerHTML = "";
     cfgBase = d.config || {};
-    const game = cfgBase.game || { Create: "Round1" };
-    const sel = $("cfgGame");
-    if (typeof game.Create === "string") sel.value = game.Create;
-    else if (game.LoadFrom !== undefined) { sel.value = "LoadFrom"; $("cfgState").value = game.LoadFrom; }
-    else sel.value = "Custom";
-    $("cfgState").hidden = sel.value !== "LoadFrom";
+    const players = cfgBase.players || ["QuickStart", "QuickStart"];
+    const shown = gameShown(cfgBase.game || { Create: "Duel" }, players.length);
+    $("cfgGame").value = shown.game;
+    if (shown.state !== undefined) $("cfgState").value = shown.state;
+    $("cfgFog").checked = shown.flags.fog_of_war; $("cfgMelee").checked = shown.flags.melee_base;
+    $("cfgRanged").checked = shown.flags.ranged_base; $("cfgTurret").checked = shown.flags.turret;
+    gameRows();
     // d.seed: the runner's digits of it (JSON.parse rounds a seed above 2^53)
     $("cfgSeed").value = d.seed != null ? d.seed : cfgBase.seed == null ? "" : String(cfgBase.seed);
     const last = $("cfgLastSeed");
     last.hidden = !lastSeed;
     last.textContent = lastSeed ? `use the last game's seed (${lastSeed})` : "";
-    seatsForm(cfgBase.players || ["QuickStart"]);
+    seatsForm(players);
     $("cfgJson").value = JSON.stringify(cfgBase, null, 2);
     const err = $("cfgError");
     err.hidden = !d.error; err.textContent = d.error || "";
     $("config").hidden = false;
+  }
+  // The ladder's games: 1v1 and four players, fog of war, a builder base and a builder each. "custom" is that game
+  // with the boxes of its own and any number of seats ({Create: {Options: ...}}). A config that says the same in
+  // the names of 2020 (Round1: no fog and every base; Round2, Finals: the ladder's game) shows as what it is.
+  const FLAGS = { fog_of_war: true, melee_base: false, ranged_base: false, turret: false };
+  const SEATS = { Duel: 2, FFA: 4 };
+  function gameShown(game, seats) {
+    const out = { game: "Custom", flags: Object.assign({}, FLAGS) };
+    const create = game.Create;
+    if (game.LoadFrom !== undefined) { out.game = "LoadFrom"; out.state = game.LoadFrom; }
+    else if (create === "Duel" || create === "FFA") out.game = create;
+    else if (create === "Round2" || create === "Finals") {
+      out.game = seats === 2 ? "Duel" : seats === 4 ? "FFA" : "Options";
+    } else if (create === "Round1") {
+      out.game = "Options";
+      out.flags = { fog_of_war: false, melee_base: true, ranged_base: true, turret: true };
+    } else if (create && typeof create === "object" && create.Options && typeof create.Options === "object" &&
+        Object.keys(create).length === 1 &&
+        Object.keys(create.Options).every((k) => k in FLAGS && typeof create.Options[k] === "boolean")) {
+      out.game = "Options";
+      Object.assign(out.flags, create.Options);
+    }
+    return out;
+  }
+  function gameRows() {
+    const g = $("cfgGame").value;
+    $("cfgState").hidden = g !== "LoadFrom";
+    $("cfgOptions").hidden = g !== "Options";
+    $("cfgAdd").hidden = $("cfgDel").hidden = g in SEATS;        // 1v1 is two seats, 4 players four
   }
   function seatsForm(players) {
     const box = $("cfgSeats");
@@ -1436,7 +1475,10 @@ after a game: stop your strategy (or your debugger), run it again, and the game 
     const cfg = JSON.parse(JSON.stringify(cfgBase || {}));
     const g = $("cfgGame").value;
     if (g === "LoadFrom") cfg.game = { LoadFrom: $("cfgState").value.trim() };
-    else if (g !== "Custom") cfg.game = { Create: g };
+    else if (g === "Options") {
+      cfg.game = { Create: { Options: { fog_of_war: $("cfgFog").checked, melee_base: $("cfgMelee").checked,
+        ranged_base: $("cfgRanged").checked, turret: $("cfgTurret").checked } } };
+    } else if (g !== "Custom") cfg.game = { Create: g };
     const seed = $("cfgSeed").value.trim();
     if (seed && !/^\d+$/.test(seed)) throw new Error("the seed is a whole number (or empty for a random one)");
     cfg.seed = seed ? JSON.parse(seed) : null;          // a big seed keeps its digits in the runner's own parser
@@ -1457,7 +1499,14 @@ after a game: stop your strategy (or your debugger), run it again, and the game 
       if (j.message) { $("cfgError").hidden = false; $("cfgError").textContent = j.message; }
     } catch (e) { $("cfgError").hidden = false; $("cfgError").textContent = "the runner is not answering"; }
   }
-  $("cfgGame").onchange = () => { $("cfgState").hidden = $("cfgGame").value !== "LoadFrom"; };
+  $("cfgGame").onchange = () => {
+    gameRows();
+    const seats = SEATS[$("cfgGame").value];
+    if (!seats) return;
+    const players = configFromFormSafe().players.slice(0, seats);
+    while (players.length < seats) players.push("QuickStart");
+    seatsForm(players);
+  };
   $("cfgLastSeed").onclick = (e) => { e.preventDefault(); $("cfgSeed").value = lastSeed; };
   $("cfgAdd").onclick = () => {
     const players = configFromFormSafe().players;

@@ -77,10 +77,10 @@ def test_a_new_version_plays_its_placement_games_again_and_formats_even_out(tmp_
         assert next(p.image for p in players if p.strategy.name == "a") == "img/a:2"
         formats.append(fmt)
         play(w, db, cfg, fmt, players)
-    assert sorted(formats) == ["Finals", "Finals", "Round1", "Round1", "Round2", "Round2"]
+    assert sorted(formats) == ["Duel", "Duel", "Duel", "FFA", "FFA", "FFA"]
     assert w.make_match()[1] == []
-    duels = db.sandbox_duels("a", "img/a:2", ["Finals"])
-    assert sum(duels.values()) == 2 and max(duels.values()) == 1              # two games of two, two different opponents
+    duels = db.sandbox_duels("a", "img/a:2", ["Duel"])
+    assert sum(duels.values()) == 3 and max(duels.values()) == 1      # three games of two, three different opponents
 
 
 def test_without_an_interval_a_placed_strategy_plays_no_more(tmp_path):
