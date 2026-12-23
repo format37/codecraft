@@ -211,7 +211,7 @@ def test_the_quick_start_and_the_cover_point_a_newcomer_the_same_way(tmp_path):
     assert "<strong>More info</strong>, then <strong>Run anyway</strong>" in qs.text     # SmartScreen, unsigned exe
     assert "On Windows, Python is <code>python</code> or <code>py</code>" in qs.text
     assert '<div class="chips"></div>' in qs.text                          # the language picker's place
-    assert qs.text.count('<div class="lang" data-lang="') == 15 and 'data-lang="python-pypy"' in qs.text
+    assert qs.text.count('<div class="lang" data-lang="') == 16 and 'data-lang="python-pypy"' in qs.text
     assert '<p class="lang-label">Java (GraalVM native)</p>' in qs.text   # the label for readers without JavaScript
     assert '<code class="language-bash">cd python\npython3 main.py' in qs.text   # the fence inside the block renders
     assert "plays 30 rated placement games against strategies of similar rating, then one" in qs.text

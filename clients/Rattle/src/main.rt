@@ -1,0 +1,78 @@
+//! The CodeCraft client: it connects to the game, hands every tick to MyStrategy and sends back its answer.
+//! Only my_strategy.rt is yours to edit.
+
+#![dialect(Rust)]
+
+mod model;
+mod my_strategy;
+mod stream;
+
+use model::{ClientMessage, DebugCommand, DebugState, ServerMessage};
+use my_strategy::MyStrategy;
+use std::io;
+use std::process::ExitCode;
+use stream::{Stream, Trans};
+
+/// Drawings and logs for the viewer of the local runner.
+pub struct DebugInterface<'a> {
+    stream: &'a mut Stream,
+}
+
+impl DebugInterface<'_> {
+    pub fn send(&mut self, command: DebugCommand) {
+        let message = ClientMessage::DebugMessage { command };
+        message.write_to(self.stream).expect("Failed to write custom debug data");
+        self.stream.flush().expect("Failed to flush");
+    }
+
+    #[allow(dead_code)]
+    pub fn get_state(&mut self) -> DebugState {
+        ClientMessage::RequestDebugState.write_to(self.stream).expect("Failed to write request debug state message");
+        self.stream.flush().expect("Failed to flush");
+        DebugState::read_from(self.stream).expect("Failed to read debug state")
+    }
+}
+
+fn run(host: &str, port: u16, token: String) -> io::Result<()> {
+    let mut stream = Stream::connect(host, port)?;
+    token.write_to(&mut stream)?;
+    stream.flush()?;
+
+    let mut strategy = MyStrategy::new();
+    loop {
+        match ServerMessage::read_from(&mut stream)? {
+            ServerMessage::GetAction { player_view, debug_available } => {
+                let action = if debug_available {
+                    let mut debug = DebugInterface { stream: &mut stream };
+                    strategy.get_action(&player_view, Some(&mut debug))
+                } else {
+                    strategy.get_action(&player_view, None)
+                };
+                ClientMessage::ActionMessage { action }.write_to(&mut stream)?;
+                stream.flush()?;
+            }
+            ServerMessage::Finish => return Ok(()),
+            ServerMessage::DebugUpdate { player_view } => {
+                let mut debug = DebugInterface { stream: &mut stream };
+                strategy.debug_update(&player_view, &mut debug);
+                ClientMessage::DebugUpdateDone.write_to(&mut stream)?;
+                stream.flush()?;
+            }
+        }
+    }
+}
+
+/// Arguments: host, port, token; each may be left out.
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let host = if args.len() > 0 { args[0].clone() } else { String::from("127.0.0.1") };
+    let port: u16 = if args.len() > 1 { args[1].parse().expect("Can't parse port") } else { 31001 };
+    let token = if args.len() > 2 { args[2].clone() } else { String::from("0000000000000000") };
+    match run(&host, port, token) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}

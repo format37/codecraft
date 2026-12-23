@@ -26,7 +26,8 @@ Third-party components in this repository are NOT covered by the licence above:
 
 * clients/   The official CodeCraft 2020 language clients, copyright their
              authors, GNU GPL v3 (see clients/LICENSE; README.md, "Credits
-             and licence", names their origin).
+             and licence", names their origin). clients/Rattle is ours, written
+             after the official Rust client, under the same GPL v3.
 * docs/doc-en.md, docs/CHANGELOG.md
              The official game rules and changelog, copyright their authors,
              reproduced for reference.

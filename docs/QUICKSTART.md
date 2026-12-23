@@ -12,7 +12,7 @@ cd codecraft-starter
 ```
 
 Or **Code → Download ZIP** on [GitHub]({{ starter }}); fork it later, when you submit. One folder per language: the
-official 2020 client of that language, with the same small strategy dropped in. The strategy is deliberately minimal
+official 2020 client of that language (Rattle's is ours), with the same small strategy dropped in. The strategy is deliberately minimal
 (about seventy lines in Python): its builders mine to the right and put up one house, nobody is trained, nothing
 fights. The rest of the game is yours.
 
@@ -21,6 +21,7 @@ fights. The rest of the game is yours.
 | Python, Python (PyPy) | `python/` | `my_strategy.py` |
 | C++ | `cpp/` | `MyStrategy.cpp` |
 | Rust | `rust/` | `src/my_strategy.rs` |
+| Rattle | `rattle/` | `src/my_strategy.rt` |
 | Go | `go/` | `my_strategy.go` |
 | Java, Java (GraalVM native) | `java/`, `java-graalvm-native/` | `src/main/java/MyStrategy.java` |
 | Kotlin, Kotlin (GraalVM native) | `kotlin/`, `kotlin-graalvm-native/` | `src/main/kotlin/MyStrategy.kt` |
@@ -109,6 +110,12 @@ cmake -DCMAKE_BUILD_TYPE=Release . && cmake --build .     # a C++17 compiler and
 ```bash lang=rust
 cd rust
 cargo run --release                    # Rust 2018 edition or newer
+```
+
+```bash lang=rattle
+cd rattle                              # x86-64 Linux only, as Rattle itself
+./build.sh                             # Docker; the compiler comes in an image, it has no releases yet
+./aicup2020
 ```
 
 ```bash lang=go

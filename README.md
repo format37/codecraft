@@ -21,7 +21,7 @@ Live instance: https://codecraft.day
 
 - **Sign-in by e-mail code** (no passwords): the button in the mail signs you in, a new address is
   asked for a name once (changeable on your page); registration open, by invitation, or closed; admins.
-- **Submissions**: zip upload or public git URL, any of the 15 official client languages, optional
+- **Submissions**: zip upload or public git URL, any of 16 languages (the 15 official clients and Rattle), optional
   GPU (CUDA) and merge mode. Each submission is a numbered version; a successful build becomes
   the active one. Build logs and your bot's own output are visible only to you.
 - **Sandbox**: one game on the ladder, fog of war and a builder base and a builder to start with, in two
@@ -150,8 +150,9 @@ sim-cpp/     our own engine in C++, the one the server runs: a game in seconds; 
              Dockerfile
 sim/         the same engine in Python, its executable spec (the same games, seed for seed); the oracle tools and
              fixtures that test it against the official binary; Dockerfile
-clients/     official v1.3.0 clients (GPL-3.0)
+clients/     official v1.3.0 clients, and ours for Rattle (GPL-3.0)
 templates/   base-image overrides per language
+toolchains/  how the public image with the Rattle compiler is made
 strategies/  seed strategy manifests
 server/      codecraft package: web, worker, builder, game, replay, auth, db, monitoring; tests; Dockerfile
 docs/        the arena's rules (arena.md), the game's official rules and changelog, replay format, 2020 tournament

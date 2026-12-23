@@ -21,7 +21,8 @@ STARTER = "https://github.com/format37/codecraft-starter"
 RUNNER_IMAGE = "ghcr.io/format37/codecraft-runner"      # the engine image, published by .github/workflows/runner.yml
 # The languages of the submit page (Config.languages(): the template and client directories) with their names, in
 # the quick start's order: the chips of /quickstart and the labels of its per-language blocks (```bash lang=<id>).
-LANGUAGES = [("python", "Python"), ("python-pypy", "Python (PyPy)"), ("cpp", "C++"), ("rust", "Rust"), ("go", "Go"),
+LANGUAGES = [("python", "Python"), ("python-pypy", "Python (PyPy)"), ("cpp", "C++"), ("rust", "Rust"),
+             ("rattle", "Rattle"), ("go", "Go"),
              ("java", "Java"), ("java-graalvm-native", "Java (GraalVM native)"), ("kotlin", "Kotlin"),
              ("kotlin-graalvm-native", "Kotlin (GraalVM native)"), ("scala", "Scala"), ("csharp", "C#"),
              ("fsharp", "F#"), ("javascript", "JavaScript"), ("ruby", "Ruby"), ("dlang", "D")]

@@ -363,7 +363,7 @@ def create_app(cfg: Config, db: DB, auth: Auth | None = None) -> FastAPI:
         except ImportError:
             body, toc = "<pre>" + text.replace("&", "&amp;").replace("<", "&lt;") + "</pre>", ""
         og = dict(title=f"{title} · quick start", url=absolute(request, "/quickstart"),
-                  description="From the starter to a game on your machine in ten minutes, in any of 15 languages; "
+                  description="From the starter to a game on your machine in ten minutes, in any of 16 languages; "
                               "then the ladder.")
         return render(request, "quickstart.html", body=body, toc=toc, languages=RU.LANGUAGES, og=og)
 

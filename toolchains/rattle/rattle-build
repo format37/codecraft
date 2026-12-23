@@ -1,0 +1,9 @@
+#!/bin/bash
+# rattle-build MAIN OUTPUT [OPTION...]: compiles a program whose root is MAIN with core and std, without proofs.
+# It compiles at -O3; OPTIONs go to `rattle build` as well.
+set -euo pipefail
+library=/opt/rattle/library
+crates=()
+for crate in core os access heap global alloc std; do crates+=("$crate=$library/$crate.rti"); done
+exec rattle build --unproved -O3 --crate-name aicup2020 --output "$2" --library-crates core,os,access,heap,global,alloc,std \
+  "${@:3}" "${crates[@]}" "aicup2020=$1,core,std"

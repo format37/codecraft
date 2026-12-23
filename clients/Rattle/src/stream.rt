@@ -1,0 +1,158 @@
+//! The connection to the game: a buffered TCP stream, and how each value of the protocol goes over it.
+//! Numbers are little-endian; a list, a map and a string start with their length, an option with a bool.
+
+use std::collections::HashMap;
+use std::hash::Hash;
+use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::net::TcpStream;
+
+pub struct Stream {
+    reader: BufReader<TcpStream>,
+    writer: BufWriter<TcpStream>,
+}
+
+impl Stream {
+    pub fn connect(host: &str, port: u16) -> io::Result<Stream> {
+        let socket = TcpStream::connect((host, port))?;
+        socket.set_nodelay(true)?;
+        let writer = BufWriter::new(socket.try_clone()?);
+        Ok(Stream { reader: BufReader::new(socket), writer })
+    }
+
+    pub fn flush(&mut self) -> io::Result<()> {
+        self.writer.flush()
+    }
+
+    fn read_length(&mut self) -> io::Result<usize> {
+        let length = i32::read_from(self)?;
+        if length < 0 {
+            return Err(invalid("a negative length"));
+        }
+        Ok(length as usize)
+    }
+}
+
+/// What the game sent is not what this client knows.
+pub fn invalid(what: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, format!("the game sent {what}"))
+}
+
+/// A value that the protocol can carry.
+pub trait Trans: Sized {
+    fn read_from(stream: &mut Stream) -> io::Result<Self>;
+    fn write_to(&self, stream: &mut Stream) -> io::Result<()>;
+}
+
+impl Trans for bool {
+    fn read_from(stream: &mut Stream) -> io::Result<bool> {
+        let mut byte = [0u8; 1];
+        stream.reader.read_exact(&mut byte)?;
+        Ok(byte[0] != 0)
+    }
+
+    fn write_to(&self, stream: &mut Stream) -> io::Result<()> {
+        stream.writer.write_all(&[*self as u8])
+    }
+}
+
+impl Trans for i32 {
+    fn read_from(stream: &mut Stream) -> io::Result<i32> {
+        let mut bytes = [0u8; 4];
+        stream.reader.read_exact(&mut bytes)?;
+        Ok(i32::from_le_bytes(bytes))
+    }
+
+    fn write_to(&self, stream: &mut Stream) -> io::Result<()> {
+        stream.writer.write_all(&self.to_le_bytes())
+    }
+}
+
+impl Trans for f32 {
+    fn read_from(stream: &mut Stream) -> io::Result<f32> {
+        let mut bytes = [0u8; 4];
+        stream.reader.read_exact(&mut bytes)?;
+        Ok(f32::from_bits(u32::from_le_bytes(bytes)))
+    }
+
+    fn write_to(&self, stream: &mut Stream) -> io::Result<()> {
+        stream.writer.write_all(&self.to_bits().to_le_bytes())
+    }
+}
+
+impl Trans for String {
+    fn read_from(stream: &mut Stream) -> io::Result<String> {
+        let length = stream.read_length()?;
+        let mut bytes = vec![0u8; length];
+        stream.reader.read_exact(&mut bytes)?;
+        match String::from_utf8(bytes) {
+            Ok(text) => Ok(text),
+            Err(_) => Err(invalid("a string that is not UTF-8")),
+        }
+    }
+
+    fn write_to(&self, stream: &mut Stream) -> io::Result<()> {
+        (self.len() as i32).write_to(stream)?;
+        stream.writer.write_all(self.as_bytes())
+    }
+}
+
+impl<T: Trans> Trans for Option<T> {
+    fn read_from(stream: &mut Stream) -> io::Result<Option<T>> {
+        if bool::read_from(stream)? {
+            Ok(Some(T::read_from(stream)?))
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn write_to(&self, stream: &mut Stream) -> io::Result<()> {
+        match self {
+            Some(value) => {
+                true.write_to(stream)?;
+                value.write_to(stream)
+            }
+            None => false.write_to(stream),
+        }
+    }
+}
+
+impl<T: Trans> Trans for Vec<T> {
+    fn read_from(stream: &mut Stream) -> io::Result<Vec<T>> {
+        let length = stream.read_length()?;
+        let mut items = Vec::new();
+        for _ in 0..length {
+            items.push(T::read_from(stream)?);
+        }
+        Ok(items)
+    }
+
+    fn write_to(&self, stream: &mut Stream) -> io::Result<()> {
+        (self.len() as i32).write_to(stream)?;
+        for item in self.iter() {
+            item.write_to(stream)?;
+        }
+        Ok(())
+    }
+}
+
+impl<K: Trans + Eq + Hash, V: Trans> Trans for HashMap<K, V> {
+    fn read_from(stream: &mut Stream) -> io::Result<HashMap<K, V>> {
+        let length = stream.read_length()?;
+        let mut map = HashMap::new();
+        for _ in 0..length {
+            let key = K::read_from(stream)?;
+            let value = V::read_from(stream)?;
+            map.insert(key, value);
+        }
+        Ok(map)
+    }
+
+    fn write_to(&self, stream: &mut Stream) -> io::Result<()> {
+        (self.len() as i32).write_to(stream)?;
+        for (key, value) in self.iter() {
+            key.write_to(stream)?;
+            value.write_to(stream)?;
+        }
+        Ok(())
+    }
+}

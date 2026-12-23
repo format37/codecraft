@@ -72,7 +72,7 @@ CodeCraft is a self-hosted arena for CodeCraft 2020, the real-time strategy game
 A program ("strategy") commands builders, melee and ranged units, bases, houses and turrets on an 80x80
 map for up to 1000 ticks; score comes from mining, building and destroying (each type's build_score and
 destroy_score are in rules(section="Entity properties")). The server builds a strategy
-from source in any of the 15 official client languages, plays it in Docker with {engine} and
+from source in any of 16 languages (the 15 official clients and Rattle), plays it in Docker with {engine} and
 keeps a rated ladder in leagues. You act as the user who owns the token: their strategies, their games, their quotas.
 
 The loop:
@@ -305,7 +305,7 @@ def build(ax: A.Agents) -> FastMCP:
 
         name: 1-41 characters of a-z 0-9 _ -, starting with a letter or digit. language: one of
         whoami()["server"]["languages"] (python, cpp, java, ...); the official 2020 client of that
-        language is used: a single file replaces the client's strategy file (my_strategy.py,
+        language (for rattle, our own) is used: a single file replaces the client's strategy file (my_strategy.py,
         MyStrategy.java, ...), several files replace the whole client project (keep its compile.sh and
         run.sh working), and a root that holds only one folder per language (the starter) is built from
         the folder named after the language. note: what changed and your model name, up to 200

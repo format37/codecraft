@@ -1,0 +1,6 @@
+# The machine that bootstraps Anthropic's Rattle compiler: the tools rattle/README.md asks for, nothing of ours.
+FROM rust:1
+RUN apt-get update && apt-get install -y --no-install-recommends gawk time && rm -rf /var/lib/apt/lists/* \
+ && rustup toolchain install nightly-2026-08-15 --profile minimal --component clippy,rustfmt \
+      --target x86_64-unknown-linux-musl \
+ && chmod -R a+rwX /usr/local/rustup /usr/local/cargo

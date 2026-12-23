@@ -1,0 +1,353 @@
+//! The game model: what the game sends every tick and what a strategy answers.
+//! https://codecraft.day/rules explains every field.
+
+use crate::stream::{Stream, Trans, invalid};
+use std::collections::HashMap;
+use std::io;
+
+/// The fields of a struct, in the order in which the protocol has them.
+macro_rules! trans_struct {
+    ($name:ident { $($field:ident),+ }) => {
+        impl Trans for $name {
+            fn read_from(stream: &mut Stream) -> io::Result<$name> {
+                $(let $field = Trans::read_from(stream)?;)+
+                Ok($name { $($field),+ })
+            }
+
+            fn write_to(&self, stream: &mut Stream) -> io::Result<()> {
+                $(self.$field.write_to(stream)?;)+
+                Ok(())
+            }
+        }
+    };
+}
+
+/// An enum without fields and its variants' numbers in the protocol.
+macro_rules! trans_enum {
+    ($name:ident { $($variant:ident = $tag:literal),+ }) => {
+        impl Trans for $name {
+            fn read_from(stream: &mut Stream) -> io::Result<$name> {
+                match i32::read_from(stream)? {
+                    $($tag => Ok($name::$variant),)+
+                    _ => Err(invalid(concat!("an unknown ", stringify!($name)))),
+                }
+            }
+
+            fn write_to(&self, stream: &mut Stream) -> io::Result<()> {
+                let tag: i32 = match self {
+                    $($name::$variant => $tag,)+
+                };
+                tag.write_to(stream)
+            }
+        }
+    };
+}
+
+// What the game sends ---------------------------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+pub struct PlayerView {
+    pub my_id: i32,
+    pub map_size: i32,
+    pub fog_of_war: bool,
+    pub entity_properties: HashMap<EntityType, EntityProperties>,
+    pub max_tick_count: i32,
+    pub max_pathfind_nodes: i32,
+    pub current_tick: i32,
+    pub players: Vec<Player>,
+    pub entities: Vec<Entity>,
+}
+trans_struct!(PlayerView {
+    my_id, map_size, fog_of_war, entity_properties, max_tick_count, max_pathfind_nodes, current_tick, players, entities
+});
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum EntityType {
+    Wall,
+    House,
+    BuilderBase,
+    BuilderUnit,
+    MeleeBase,
+    MeleeUnit,
+    RangedBase,
+    RangedUnit,
+    Resource,
+    Turret,
+}
+trans_enum!(EntityType {
+    Wall = 0, House = 1, BuilderBase = 2, BuilderUnit = 3, MeleeBase = 4, MeleeUnit = 5, RangedBase = 6,
+    RangedUnit = 7, Resource = 8, Turret = 9
+});
+
+#[derive(Clone, Debug)]
+pub struct EntityProperties {
+    pub size: i32,
+    pub build_score: i32,
+    pub destroy_score: i32,
+    pub can_move: bool,
+    pub population_provide: i32,
+    pub population_use: i32,
+    pub max_health: i32,
+    pub initial_cost: i32,
+    pub sight_range: i32,
+    pub resource_per_health: i32,
+    pub build: Option<BuildProperties>,
+    pub attack: Option<AttackProperties>,
+    pub repair: Option<RepairProperties>,
+}
+trans_struct!(EntityProperties {
+    size, build_score, destroy_score, can_move, population_provide, population_use, max_health, initial_cost,
+    sight_range, resource_per_health, build, attack, repair
+});
+
+#[derive(Clone, Debug)]
+pub struct BuildProperties {
+    pub options: Vec<EntityType>,
+    pub init_health: Option<i32>,
+}
+trans_struct!(BuildProperties { options, init_health });
+
+#[derive(Clone, Debug)]
+pub struct AttackProperties {
+    pub attack_range: i32,
+    pub damage: i32,
+    pub collect_resource: bool,
+}
+trans_struct!(AttackProperties { attack_range, damage, collect_resource });
+
+#[derive(Clone, Debug)]
+pub struct RepairProperties {
+    pub valid_targets: Vec<EntityType>,
+    pub power: i32,
+}
+trans_struct!(RepairProperties { valid_targets, power });
+
+#[derive(Clone, Debug)]
+pub struct Player {
+    pub id: i32,
+    pub score: i32,
+    pub resource: i32,
+}
+trans_struct!(Player { id, score, resource });
+
+#[derive(Clone, Debug)]
+pub struct Entity {
+    pub id: i32,
+    pub player_id: Option<i32>,
+    pub entity_type: EntityType,
+    pub position: Vec2Int,
+    pub health: i32,
+    pub active: bool,
+}
+trans_struct!(Entity { id, player_id, entity_type, position, health, active });
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Vec2Int {
+    pub x: i32,
+    pub y: i32,
+}
+trans_struct!(Vec2Int { x, y });
+
+// What a strategy answers -----------------------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+pub struct Action {
+    pub entity_actions: HashMap<i32, EntityAction>,
+}
+trans_struct!(Action { entity_actions });
+
+#[derive(Clone, Debug)]
+pub struct EntityAction {
+    pub move_action: Option<MoveAction>,
+    pub build_action: Option<BuildAction>,
+    pub attack_action: Option<AttackAction>,
+    pub repair_action: Option<RepairAction>,
+}
+trans_struct!(EntityAction { move_action, build_action, attack_action, repair_action });
+
+#[derive(Clone, Debug)]
+pub struct MoveAction {
+    pub target: Vec2Int,
+    pub find_closest_position: bool,
+    pub break_through: bool,
+}
+trans_struct!(MoveAction { target, find_closest_position, break_through });
+
+#[derive(Clone, Debug)]
+pub struct BuildAction {
+    pub entity_type: EntityType,
+    pub position: Vec2Int,
+}
+trans_struct!(BuildAction { entity_type, position });
+
+#[derive(Clone, Debug)]
+pub struct AttackAction {
+    pub target: Option<i32>,
+    pub auto_attack: Option<AutoAttack>,
+}
+trans_struct!(AttackAction { target, auto_attack });
+
+#[derive(Clone, Debug)]
+pub struct AutoAttack {
+    pub pathfind_range: i32,
+    pub valid_targets: Vec<EntityType>,
+}
+trans_struct!(AutoAttack { pathfind_range, valid_targets });
+
+#[derive(Clone, Debug)]
+pub struct RepairAction {
+    pub target: i32,
+}
+trans_struct!(RepairAction { target });
+
+// The debug interface: drawings and logs for the local runner's viewer --------------------------------------------
+
+#[derive(Clone, Copy, Debug)]
+pub struct Vec2Float {
+    pub x: f32,
+    pub y: f32,
+}
+trans_struct!(Vec2Float { x, y });
+
+#[derive(Clone, Copy, Debug)]
+pub struct Color {
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+    pub a: f32,
+}
+trans_struct!(Color { r, g, b, a });
+
+#[derive(Clone, Debug)]
+pub struct ColoredVertex {
+    pub world_pos: Option<Vec2Float>,
+    pub screen_offset: Vec2Float,
+    pub color: Color,
+}
+trans_struct!(ColoredVertex { world_pos, screen_offset, color });
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrimitiveType {
+    Lines,
+    Triangles,
+}
+trans_enum!(PrimitiveType { Lines = 0, Triangles = 1 });
+
+#[derive(Clone, Debug)]
+pub enum DebugData {
+    Log { text: String },
+    Primitives { vertices: Vec<ColoredVertex>, primitive_type: PrimitiveType },
+    PlacedText { vertex: ColoredVertex, text: String, alignment: f32, size: f32 },
+}
+
+#[derive(Clone, Debug)]
+pub enum DebugCommand {
+    Add { data: DebugData },
+    Clear,
+    SetAutoFlush { enable: bool },
+    Flush,
+}
+
+#[derive(Clone, Debug)]
+pub struct Camera {
+    pub center: Vec2Float,
+    pub rotation: f32,
+    pub attack: f32,
+    pub distance: f32,
+    pub perspective: bool,
+}
+trans_struct!(Camera { center, rotation, attack, distance, perspective });
+
+#[derive(Clone, Debug)]
+pub struct DebugState {
+    pub window_size: Vec2Int,
+    pub mouse_pos_window: Vec2Float,
+    pub mouse_pos_world: Vec2Float,
+    pub pressed_keys: Vec<String>,
+    pub camera: Camera,
+    pub player_index: i32,
+}
+trans_struct!(DebugState { window_size, mouse_pos_window, mouse_pos_world, pressed_keys, camera, player_index });
+
+// The messages: main.rt sends and reads them, a strategy never does -----------------------------------------------
+
+pub enum ServerMessage {
+    GetAction { player_view: PlayerView, debug_available: bool },
+    Finish,
+    DebugUpdate { player_view: PlayerView },
+}
+
+impl ServerMessage {
+    pub fn read_from(stream: &mut Stream) -> io::Result<ServerMessage> {
+        match i32::read_from(stream)? {
+            0 => {
+                let player_view = PlayerView::read_from(stream)?;
+                let debug_available = bool::read_from(stream)?;
+                Ok(ServerMessage::GetAction { player_view, debug_available })
+            }
+            1 => Ok(ServerMessage::Finish),
+            2 => Ok(ServerMessage::DebugUpdate { player_view: PlayerView::read_from(stream)? }),
+            _ => Err(invalid("an unknown message")),
+        }
+    }
+}
+
+pub enum ClientMessage {
+    DebugMessage { command: DebugCommand },
+    ActionMessage { action: Action },
+    DebugUpdateDone,
+    RequestDebugState,
+}
+
+impl ClientMessage {
+    pub fn write_to(&self, stream: &mut Stream) -> io::Result<()> {
+        match self {
+            ClientMessage::DebugMessage { command } => {
+                0i32.write_to(stream)?;
+                write_command(command, stream)
+            }
+            ClientMessage::ActionMessage { action } => {
+                1i32.write_to(stream)?;
+                action.write_to(stream)
+            }
+            ClientMessage::DebugUpdateDone => 2i32.write_to(stream),
+            ClientMessage::RequestDebugState => 3i32.write_to(stream),
+        }
+    }
+}
+
+fn write_command(command: &DebugCommand, stream: &mut Stream) -> io::Result<()> {
+    match command {
+        DebugCommand::Add { data } => {
+            0i32.write_to(stream)?;
+            write_data(data, stream)
+        }
+        DebugCommand::Clear => 1i32.write_to(stream),
+        DebugCommand::SetAutoFlush { enable } => {
+            2i32.write_to(stream)?;
+            enable.write_to(stream)
+        }
+        DebugCommand::Flush => 3i32.write_to(stream),
+    }
+}
+
+fn write_data(data: &DebugData, stream: &mut Stream) -> io::Result<()> {
+    match data {
+        DebugData::Log { text } => {
+            0i32.write_to(stream)?;
+            text.write_to(stream)
+        }
+        DebugData::Primitives { vertices, primitive_type } => {
+            1i32.write_to(stream)?;
+            vertices.write_to(stream)?;
+            primitive_type.write_to(stream)
+        }
+        DebugData::PlacedText { vertex, text, alignment, size } => {
+            2i32.write_to(stream)?;
+            vertex.write_to(stream)?;
+            text.write_to(stream)?;
+            alignment.write_to(stream)?;
+            size.write_to(stream)
+        }
+    }
+}

@@ -1,0 +1,41 @@
+# The Rattle compiler for everyone: ghcr.io/<owner>/codecraft-rattle:<commit>, from the release rattle-<commit>.
+# The bootstrap takes hours, too long for a runner here, so toolchains/rattle/pack.sh makes the archive elsewhere and
+#   gh release create rattle-<commit> --latest=false --target <branch> codecraft-rattle.tar.gz
+# publishes it. --latest=false matters: docs/QUICKSTART.md takes the local runner from the latest release.
+name: rattle
+
+on:
+  push:
+    tags: ["rattle-*"]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image from the release's archive
+        run: |
+          version=${GITHUB_REF_NAME#rattle-}
+          image=ghcr.io/${GITHUB_REPOSITORY_OWNER}/codecraft-rattle:$version
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          gh release download "$GITHUB_REF_NAME" --pattern codecraft-rattle.tar.gz
+          mkdir context && tar xzf codecraft-rattle.tar.gz -C context
+          commit=$(cat context/commit); test "${commit:0:12}" = "$version"
+          cp toolchains/rattle/Dockerfile toolchains/rattle/rattle-build context/
+          docker build -t "$image" --build-arg COMMIT="$commit" context
+      - name: It compiles the client
+        run: |
+          docker run --rm --network none -v "$PWD/clients/Rattle/src":/project/src:ro "$IMAGE" \
+            bash -c 'rattle-build src/main.rt /tmp/aicup2020 && ls -l /tmp/aicup2020'
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: docker push "$IMAGE"

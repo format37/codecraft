@@ -1,0 +1,21 @@
+diff --git a/rattle/bootstrap/notices.sh b/rattle/bootstrap/notices.sh
+index a41f636ef..96a4386a5 100755
+--- a/rattle/bootstrap/notices.sh
++++ b/rattle/bootstrap/notices.sh
+@@ -59,9 +59,13 @@ toolchain_crates() {
+ # copy_crate NAME VERSION, and print its row. Cargo only unpacks the crate.
+ copy_crate() {
+   local manifest license files
+-  echo "$1 = { version = \"=$2\", default-features = false }" | depend_on
+-  manifest=$(cargo metadata --quiet --format-version 1 --filter-platform $musl --manifest-path "$scratch" |
+-    grep -o "[^\"]*/$1-$2/Cargo.toml")
++  # A crate of antt's lock file is here already. Asked for anew, a version yanked since then would be refused.
++  manifest=$(compgen -G "$CARGO_HOME/registry/src/*/$1-$2/Cargo.toml" | head -n 1) || true
++  if [ -z "$manifest" ]; then
++    echo "$1 = { version = \"=$2\", default-features = false }" | depend_on
++    manifest=$(cargo metadata --quiet --format-version 1 --filter-platform $musl --manifest-path "$scratch" |
++      grep -o "[^\"]*/$1-$2/Cargo.toml")
++  fi
+ 
+   license=$(sed -En 's/^license = "(.*)"/\1/p' "$manifest")
+   [[ $license =~ ^(MIT|Apache-2\.0|LLVM-exception|Unlicense|0BSD|Zlib|OR|AND|WITH|[ ()/])+$ ]] ||
