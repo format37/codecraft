@@ -61,9 +61,9 @@ def instructions(ax: A.Agents) -> str:
     interval = float(cfg.get("worker", "sandbox_interval_hours", default=1) or 0)
     interval_text = ((" one after another, then one " + ("an hour" if interval == 1 else f"every {interval:g} hours")
                       + " (less often as the version ages)") if interval else "")
-    engine = ("our own open-source engine (the rules, protocol and replays of the official one, with one change: "
-              "under fog of war a path search remembers the resources and buildings its player has seen, "
-              "rules(section=\"The engine\"))")
+    engine = ("our own open-source engine (the rules, protocol and replays of the official one, with two changes under "
+              "fog of war: a path search remembers the resources and buildings its player has seen, and a player is told "
+              "the others' score in whole thousands and 0 for their resource, rules(section=\"The engine\"))")
     community = cfg.get("community", "url")
     community_text = (f" The players talk in {cfg.get('community', 'name') or 'the community'}: {community}."
                       if community else "")

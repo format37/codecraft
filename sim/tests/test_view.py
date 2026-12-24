@@ -3,8 +3,11 @@ the fixtures, and, where the engine runs, those of stored official games played 
 the way back: the positions in a seat's actions."""
 from __future__ import annotations
 
+import random
+
 import pytest
 
+from codecraft_sim import mapgen
 from codecraft_sim import replay as replay_io
 from codecraft_sim.model import action_json, view_json
 from codecraft_sim.view import action_from_view, from_view, player_view, to_view
@@ -58,6 +61,24 @@ def test_actions_are_turned_back():
                         assert stored[eid] == action_json(action_from_view(seat, action, model)), (fx["name"], eid)
                         checked += 1
     assert checked >= 15
+
+
+def test_the_others_score_and_money_under_fog_of_war():
+    """The arena's rules (`veiled`): under fog of war the others' score in whole thousands, rounded down, and 0 for
+    their resource; one's own always exact. Without fog, and by the 2020 rules, everybody's as it is."""
+    m = mapgen.create(mapgen.preset("FFA"), 4, random.Random(3))
+    have = {pid: (score, 70 + pid) for pid, score in zip(sorted(m.players), (999, 1000, 23456, 0))}
+    for pid, (score, resource) in have.items():
+        m.players[pid].score, m.players[pid].resource = score, resource
+    told = dict(zip(sorted(have), (0, 1000, 23000, 0)))
+    for fog, veiled in ((True, True), (True, False), (False, True), (False, False)):
+        m.fog_of_war = fog
+        for me in have:
+            view = player_view(m, me, veiled=veiled)
+            assert [p.id for p in view.players] == sorted(have)
+            for p in view.players:
+                hidden = fog and veiled and p.id != me
+                assert (p.score, p.resource) == ((told[p.id], 0) if hidden else have[p.id]), (fog, veiled, me, p)
 
 
 @pytest.mark.parametrize("n", [20, 80])

@@ -204,7 +204,7 @@ void play(Model& m, std::vector<std::unique_ptr<Seat>>& seats, PyRandom& rng, Re
             auto it = seen.find(pid);
             Action actions;
             try {
-                actions = s.get_action(player_view(m, pid, it == seen.end() ? nullptr : &it->second));
+                actions = s.get_action(player_view(m, pid, it == seen.end() ? nullptr : &it->second, !rules_2020));
             } catch (const IoError& e) {
                 took(seat, s);
                 s.crash(e.what(), log);
@@ -456,7 +456,7 @@ void live_loop(Game& g, std::vector<TcpPlayer*>& tcp, Live& live, GameRecord& re
         for (size_t k = 0; k < tcp.size(); k++) {
             if (!tcp[k] || g.seats[k]->crashed || !tcp[k]->connected()) continue;
             try {
-                tcp[k]->debug_update(player_view(*at, by_seat.at(static_cast<int>(k))));
+                tcp[k]->debug_update(player_view(*at, by_seat.at(static_cast<int>(k)), nullptr, !opts.rules_2020));
             } catch (const IoError& e) {
                 crash(k, e.what());
                 gone(k);
@@ -480,7 +480,7 @@ void live_loop(Game& g, std::vector<TcpPlayer*>& tcp, Live& live, GameRecord& re
             if (t) t->set_limit(limits ? std::optional<double>(std::clamp(left, 0.0, opts.tick_limit)) : std::nullopt);
             Action actions;
             try {
-                actions = s.get_action(player_view(m, pid, it == seen.end() ? nullptr : &it->second));
+                actions = s.get_action(player_view(m, pid, it == seen.end() ? nullptr : &it->second, !opts.rules_2020));
             } catch (const IoError& e) {
                 std::string why = e.what();
                 if (t) {

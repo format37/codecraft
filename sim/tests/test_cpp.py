@@ -21,7 +21,8 @@ import pytest
 
 from codecraft_sim import mapgen
 from codecraft_sim import replay as replay_io
-from codecraft_sim.model import model_json
+from codecraft_sim.model import model_json, view_json
+from codecraft_sim.view import player_view
 from oracle import fixture, loadfrom
 from oracle.puppet import Puppet
 
@@ -203,6 +204,31 @@ def test_same_games_of_the_sparring_bot():
     with ThreadPoolExecutor(WORKERS) as pool:
         bad = [d for d in pool.map(differs, games) if d]
     assert not bad, bad
+
+
+def test_what_a_seat_is_told_of_the_others():
+    """Over TCP, from both engines and under both sets of rules, with and without fog of war: every view a seat is
+    sent is the specification's of that tick's state (view.player_view, `veiled` for the arena's rules)."""
+    def wrong(game):
+        engine, rules, fog, seats = game
+        options = mapgen.options_from_json(custom(5, ROUND1[:2], seats, fog, 60)["game"]["Create"]["Custom"])
+        model = mapgen.create(options, seats, random.Random(5))
+        for k, p in enumerate(model.players.values()):
+            p.score, p.resource = 990 + 1500 * k, 300 + k
+        run = loadfrom.run(model, [Puppet(sparring.get_action) for _ in range(seats)], seed=5, timeout=None,
+                           engine=engine, args=("--rules", rules))
+        states = {s.current_tick: s for s in run.states}
+        pid = {p.index: p.id for p in model.players.values()}
+        views = [(pid[seat], v) for seat, p in run.puppets.items() for v in p.views]
+        assert len(views) == 60 * seats, game
+        return [(game, me, v.current_tick, v.players) for me, v in views
+                if view_json(v) != view_json(player_view(states[v.current_tick], me, veiled=rules == "codecraft"))]
+
+    games = [(engine, rules, fog, seats) for engine in (SIM, CPP) for rules in ("codecraft", "2020")
+             for fog, seats in ((True, 4), (True, 2), (False, 2))]
+    with ThreadPoolExecutor(WORKERS) as pool:
+        bad = [w for found in pool.map(wrong, games) for w in found]
+    assert not bad, bad[:3]
 
 
 def test_same_games_under_both_rules(tmp_path):

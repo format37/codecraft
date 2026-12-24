@@ -12,7 +12,9 @@ namespace cc {
 Vec2 to_view(int seat, Vec2 pos, int size, int n);
 Vec2 from_view(int seat, Vec2 pos, int size, int n);
 std::vector<uint8_t> sight_map(const Model& m, std::optional<int32_t> player_id);
-PlayerView player_view(const Model& m, int32_t player_id, const std::vector<uint8_t>* seen = nullptr);
+// `veiled`: the arena's rules, under fog of war the others' score in whole thousands and 0 for their resource.
+PlayerView player_view(const Model& m, int32_t player_id, const std::vector<uint8_t>* seen = nullptr,
+                       bool veiled = false);
 EntityAction action_from_view(int seat, const EntityAction& a, const Model& m);
 
 }  // namespace cc

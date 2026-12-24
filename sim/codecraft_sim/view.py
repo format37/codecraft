@@ -2,7 +2,10 @@
 
 As the official engine 1.3.0 does it (`player_view`, `sight_range_map`, `convert_action`; fixtures `view-*`):
 
-- the scalars of the game, the property table, and every player's id, score and resource, fog of war or not;
+- the scalars of the game, the property table, and every player's id, score and resource, fog of war or not. The arena
+  changes that (`veiled`): under fog of war a player is told the others' score in whole thousands, rounded down
+  (`SCORE_STEP`), and 0 for their resource, whatever they have. With both exact, every purchase shows through the fog:
+  a unit costs one more for each of its kind its owner has, so what was paid tells how many there are;
 - without fog of war every entity; with it the player's own entities and those (resources included) with any cell
   within the sight range of one of them: the Manhattan distance between the nearest cells of the two squares,
   inclusive; inactive entities see too (`view-fog`, `view-fog-building-edge`, `view-fog-inactive`). The same sight
@@ -68,8 +71,12 @@ def visible(model: Model, player_id: int, seen: bytearray | None = None) -> list
     return out
 
 
-def player_view(model: Model, player_id: int, seen: bytearray | None = None) -> PlayerView:
-    """The view the player's seat is sent before the turn of `model.current_tick`."""
+SCORE_STEP = 1000                   # the arena's rules: the others' score under fog of war, rounded down to these
+
+
+def player_view(model: Model, player_id: int, seen: bytearray | None = None, veiled: bool = False) -> PlayerView:
+    """The view the player's seat is sent before the turn of `model.current_tick`. `veiled`: under the arena's rules,
+    where fog of war lies over the others' score and resource too (without it: the 2020 rules)."""
     m = model
     seat = m.players[player_id].index
     n = m.map_size
@@ -78,7 +85,9 @@ def player_view(model: Model, player_id: int, seen: bytearray | None = None) -> 
         size = m.entity_properties[e.entity_type].size
         entities.append(Entity(e.id, e.player_id, e.entity_type, to_view(seat, e.position, size, n), e.health,
                                e.active))
-    players = [ViewPlayer(p.id, p.score, p.resource) for _, p in sorted(m.players.items())]
+    veiled = veiled and m.fog_of_war
+    players = [ViewPlayer(p.id, p.score // SCORE_STEP * SCORE_STEP, 0) if veiled and p.id != player_id
+               else ViewPlayer(p.id, p.score, p.resource) for _, p in sorted(m.players.items())]
     return PlayerView(player_id, n, m.fog_of_war, dict(m.entity_properties), m.max_tick_count,
                       m.max_pathfind_nodes, m.current_tick, players, entities)
 

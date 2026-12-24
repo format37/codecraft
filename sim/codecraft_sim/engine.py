@@ -1,7 +1,8 @@
 """The game loop of `aicup2020 --batch-mode`, as the server runs it (docs/KICKOFF.md, server/codecraft/game.py):
 
     code = run(config, save_results="/game/results.json", save_replay="/game/replay.dat", log=Log("info"))
-    code = run(config, ..., rules="2020")      # the 2020 rules exactly (default "codecraft": rules.FogMemory)
+    code = run(config, ..., rules="2020")      # the 2020 rules exactly (default "codecraft": rules.FogMemory, and
+                                               # view.player_view's `veiled`)
 
 1. The game: `{"Create": "Duel" | "FFA" | {"Options": {...}} | "Round1" | "Round2" | "Finals" | {"Custom": {...}}}`
    (mapgen.py), or `{"LoadFrom": path}`, a state file: the engine's serde JSON of a Model (model.py).
@@ -146,7 +147,7 @@ def play(model: Model, seats: list[Seat], rng: random.Random, replay: ReplayWrit
                 continue
             pid = by_seat[seat]
             try:
-                actions = s.get_action(player_view(model, pid, seen.get(pid)))
+                actions = s.get_action(player_view(model, pid, seen.get(pid), veiled=rules_name == "codecraft"))
             # a seat's failure or a bot's bug: the seat is out, the game goes on
             except Exception as exc:  # noqa: BLE001
                 s.crash(str(exc) if exc.args else type(exc).__name__, log)

@@ -6,6 +6,8 @@
 
 namespace cc {
 
+constexpr int32_t SCORE_STEP = 1000;       // the others' score under fog of war, rounded down to these (view.py)
+
 Vec2 to_view(int seat, Vec2 pos, int size, int n) {
     int x = pos.x, y = pos.y;
     switch (seat) {
@@ -39,7 +41,7 @@ std::vector<uint8_t> sight_map(const Model& m, std::optional<int32_t> player_id)
     return seen;
 }
 
-PlayerView player_view(const Model& m, int32_t player_id, const std::vector<uint8_t>* seen) {
+PlayerView player_view(const Model& m, int32_t player_id, const std::vector<uint8_t>* seen, bool veiled) {
     PlayerView v;
     int seat = m.players.at(player_id).index;
     int n = m.map_size;
@@ -50,7 +52,13 @@ PlayerView player_view(const Model& m, int32_t player_id, const std::vector<uint
     v.max_tick_count = m.max_tick_count;
     v.max_pathfind_nodes = m.max_pathfind_nodes;
     v.current_tick = m.current_tick;
-    for (const auto& kv : m.players) v.players.push_back(ViewPlayer{kv.second.id, kv.second.score, kv.second.resource});
+    for (const auto& kv : m.players) {
+        const Player& p = kv.second;
+        if (veiled && m.fog_of_war && p.id != player_id)
+            v.players.push_back(ViewPlayer{p.id, p.score / SCORE_STEP * SCORE_STEP, 0});
+        else
+            v.players.push_back(ViewPlayer{p.id, p.score, p.resource});
+    }
     std::vector<uint8_t> own_sight;
     if (m.fog_of_war && !seen) {
         own_sight = sight_map(m, player_id);

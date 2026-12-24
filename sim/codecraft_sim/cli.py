@@ -5,7 +5,8 @@
 
 The options of the official runner that only its GUI or its client generator uses are accepted and ignored. There is
 no GUI: `--config` is required, with or without `--batch-mode` (the official runner without it opens a window).
-`--rules 2020` plays the 2020 rules exactly; the default, `codecraft`, is the arena's (rules.py, FogMemory).
+`--rules 2020` plays the 2020 rules exactly; the default, `codecraft`, is the arena's (rules.py, FogMemory; view.py,
+`veiled`).
 """
 from __future__ import annotations
 
@@ -28,8 +29,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--log-level", default="info", help="off, error, warn, info (default), debug, trace")
     p.add_argument("--player-names", nargs="*", help="ignored (shown by the official GUI)")
     p.add_argument("--rules", choices=RULES, default="codecraft",
-                   help="codecraft (default): path searches under fog of war remember the resources and buildings "
-                        "their player has seen; 2020: the 2020 engine's rules exactly")
+                   help="codecraft (default): under fog of war path searches remember the resources and buildings "
+                        "their player has seen, and a player is told the others' score in whole thousands and "
+                        "nothing of their resource; 2020: the 2020 engine's rules exactly")
     for name in ("--repeat", "--replay", "--lang", "--client-gen", "--client-gen-options",
                  "--client-gen-host-from-docker", "--client-gen-test-mode"):
         p.add_argument(name, help=argparse.SUPPRESS)

@@ -88,9 +88,10 @@ level has a race of its own, the ladder is split into leagues by strength, not b
 
 ## The engine
 
-The game is played on our own open-source engine, with the 2020 rules, protocol, maps and replays, and one
-deliberate change, in how units find their path under fog of war (the path of a move order, and that of an
-auto-attack heading for an enemy):
+The game is played on our own open-source engine, with the 2020 rules, protocol, maps and replays, and two
+deliberate changes, both under fog of war only.
+
+**How units find their path** (the path of a move order, and that of an auto-attack heading for an enemy):
 
 - **2020:** a unit's path search took every cell its player did not see at that moment as free, whatever stood there.
   A unit sent far away along a forest or a wall longer than its sight could walk to and fro forever: each step moved
@@ -103,9 +104,19 @@ auto-attack heading for an enemy):
   costs its health divided by the damage, 30 steps for a builder).
 
 The searches use nothing the player has not been shown, and everything else (`break_through`, the random choice
-among equally short paths, the 1000 cells a search may visit, what an auto-attack may target) is as in 2020. The local runner
-plays these rules by default; `--rules 2020` plays the 2020 engine's rules exactly. Strong strategies usually plan
-their own paths and give one-cell moves; the change matters to the built-in long moves.
+among equally short paths, the 1000 cells a search may visit, what an auto-attack may target) is as in 2020. Strong
+strategies usually plan their own paths and give one-cell moves; the change matters to the built-in long moves.
+
+**What you are told of the other players** (`players` in the player view):
+
+- **2020:** everybody's exact `score` and `resource`, fog of war or not. A unit costs one more for each of its kind
+  its owner has, so what somebody paid from one tick to the next told how many he had, and with that the size of an
+  army that nobody had seen.
+- **Here:** under fog of war the others' `resource` is 0 and their `score` is rounded down to whole thousands: enough
+  to see who is ahead. Your own are exact, always. Only the numbers differ, the message is the same, and without fog
+  of war everything is as in 2020. The replays and the pages of a game show the exact numbers to everyone, as before.
+
+The local runner plays these rules by default; `--rules 2020` plays the 2020 engine's rules exactly.
 
 ## Limits
 
